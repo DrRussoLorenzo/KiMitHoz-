@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1600" role="img" aria-label="Hangulatos, színes partiillusztráció">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#31234f"/>
+      <stop offset=".52" stop-color="#25203b"/>
+      <stop offset="1" stop-color="#151b30"/>
+    </linearGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#38284c"/>
+      <stop offset="1" stop-color="#171727"/>
+    </linearGradient>
+    <radialGradient id="glowA"><stop stop-color="#bb65d4" stop-opacity=".62"/><stop offset="1" stop-color="#bb65d4" stop-opacity="0"/></radialGradient>
+    <radialGradient id="glowB"><stop stop-color="#42c982" stop-opacity=".48"/><stop offset="1" stop-color="#42c982" stop-opacity="0"/></radialGradient>
+    <linearGradient id="dress" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ca66c9"/><stop offset="1" stop-color="#804cbe"/></linearGradient>
+    <linearGradient id="shirt" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#57d991"/><stop offset="1" stop-color="#248e76"/></linearGradient>
+  </defs>
+  <path fill="url(#wall)" d="M0 0h1200v1600H0z"/>
+  <ellipse cx="850" cy="370" rx="560" ry="500" fill="url(#glowA)"/>
+  <ellipse cx="180" cy="690" rx="430" ry="520" fill="url(#glowB)"/>
+  <path d="M0 1060Q300 940 600 1060t600 0v540H0z" fill="url(#floor)"/>
+  <path d="M0 1220 1200 1080M0 1390l1200-205M0 1550l1200-180" stroke="#ffffff" stroke-opacity=".06" stroke-width="5"/>
+  <path d="M70 220q210-150 430-65t430-15q105-30 200-5" fill="none" stroke="#f1d78d" stroke-opacity=".38" stroke-width="5"/>
+  <g fill="#f4d88b" opacity=".8">
+    <circle cx="105" cy="206" r="11"/><circle cx="250" cy="153" r="9"/><circle cx="410" cy="156" r="12"/>
+    <circle cx="565" cy="183" r="9"/><circle cx="735" cy="177" r="12"/><circle cx="900" cy="145" r="9"/><circle cx="1065" cy="151" r="12"/>
+  </g>
+  <g opacity=".82">
+    <path d="M150 360c-42-66 16-143 77-113 41-67 130-29 113 39 61 46 20 131-40 125l-43 145-76-18 25-140c-39-1-52-16-56-38Z" fill="#d786d7"/>
+    <path d="M266 543q-2-29 18-56l38-72 38 18-25 67 34-51q16-21 34-5 14 15 0 34l-51 72q-25 36-73 26Z" fill="#efb995"/>
+    <path d="M638 390c-32-53 8-111 58-92 35-54 106-24 91 33 49 37 17 106-33 101l-31 117-62-14 20-114c-30-1-41-13-43-31Z" fill="#e3ae82"/>
+    <path d="M582 559q42-55 102-51 72 5 103 69l67 234-94 32-56-158-13 256H558l29-209-60 92-79-47Z" fill="url(#shirt)"/>
+    <path d="M927 474c-27-45 7-95 50-79 29-46 91-21 78 28 42 32 15 91-28 87l-27 100-53-12 17-98c-26-1-35-11-37-26Z" fill="#a96e58"/>
+    <path d="M858 636q35-48 87-44 61 4 88 60l57 201-82 27-48-136-11 220H838l25-180-52 80-68-40Z" fill="url(#dress)"/>
+    <path d="M169 684q48-56 104-31l82 51-38 95-76-35-24 191H83l27-184-53 72-61-48Z" fill="#e6b28a"/>
+  </g>
+  <g fill="#d7f36b" opacity=".8">
+    <path d="m481 364 13 31 34 3-26 21 8 33-29-18-29 18 8-33-26-21 34-3z"/>
+    <path d="m1045 626 9 22 24 2-18 15 6 24-21-13-20 13 5-24-18-15 24-2z"/>
+    <circle cx="488" cy="768" r="8"/><circle cx="1080" cy="958" r="7"/><circle cx="370" cy="940" r="6"/>
+  </g>
+  <path d="M0 0h1200v1600H0z" fill="#0c0a18" opacity=".12"/>
+</svg>

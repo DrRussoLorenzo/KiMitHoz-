@@ -25,11 +25,23 @@
     <!-- Belépőképernyő: az űrlapmezők neveit a kliens és a szerver közösen használja. -->
     <div id="toast" class="toast" role="status"></div>
     <main id="auth-screen" class="auth-screen">
+    <div id="motion-warning" class="motion-warning" role="alertdialog" aria-modal="true" aria-labelledby="motion-warning-title" aria-describedby="motion-warning-description">
+      <div class="motion-warning-card">
+        <span class="motion-warning-icon" aria-hidden="true"><i class="fa-solid fa-eye"></i></span>
+        <h2 id="motion-warning-title">Biztonságos számodra a videó?</h2>
+        <p id="motion-warning-description">A bejelentkező oldalon mozgó videó látható, amely villódzó fényeket tartalmazhat. Ha érzékeny vagy ezekre, válaszd a NEM lehetőséget.</p>
+        <div class="motion-warning-actions">
+          <button id="motion-warning-yes" class="button button-dark" type="button" autofocus>IGEN</button>
+          <button id="motion-warning-no" class="button button-outline" type="button">NEM</button>
+        </div>
+      </div>
+    </div>
       <section class="auth-art">
         <a class="brand brand-light" href="#" aria-label="KiMitHoz?">
           <span class="brand-mark-box brand-mark-box-large" aria-hidden="true">K</span>
         </a>
-        <video src="/images/party.mp4" autoplay muted loop playsinline aria-hidden="true"></video>
+        <video id="auth-background-video" src="/images/party.mp4" muted loop playsinline preload="none" aria-hidden="true"></video>
+        <img id="auth-background-image" class="hidden" src="/images/party-static.svg" alt="" aria-hidden="true" />
         <div class="auth-art-copy">
           <span class="eyebrow">A JÓ ESTÉK ITT KEZDŐDNEK</span>
           <h1><span class="slogan-purple">Az élmény<br />közös.</span><br /><em>A szervezés is.</em></h1>
@@ -117,15 +129,29 @@
                 autocomplete="email"
                 required
             /></label>
-            <label class="field"
-              >Jelszó<input
-                name="password"
-                type="password"
-                placeholder="Legalább 8 karakter"
-                autocomplete="current-password"
-                minlength="8"
-                required
-            /></label>
+            <div class="field">
+              <label for="auth-password">Jelszó</label>
+              <div class="password-input-wrap">
+                <input
+                  id="auth-password"
+                  name="password"
+                  type="password"
+                  placeholder="Legalább 8 karakter"
+                  autocomplete="current-password"
+                  minlength="8"
+                  required
+                />
+                <button
+                  id="auth-password-toggle"
+                  class="password-reveal"
+                  type="button"
+                  aria-label="Jelszó megjelenítése nyomva tartva"
+                  aria-pressed="false"
+                >
+                  <i class="fa-regular fa-eye" aria-hidden="true"></i>
+                </button>
+              </div>
+            </div>
             <button class="button button-dark full" type="submit" id="auth-submit">
               Bejelentkezés <span>→</span>
             </button>

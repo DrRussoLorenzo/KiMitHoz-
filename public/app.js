@@ -205,15 +205,10 @@ function logout(message = true) {
 }
 function syncThemeToggle(theme) {
   const dark = theme === 'dark' || theme === 'contrast-dark';
-  const contrast = theme === 'contrast' || theme === 'contrast-dark';
-  $('#theme-toggle').innerHTML = `<i class="fa-solid ${contrast ? 'fa-circle-half-stroke' : dark ? 'fa-sun' : 'fa-moon'}"></i>`;
+  $('#theme-toggle').innerHTML = `<i class="fa-solid ${dark ? 'fa-sun' : 'fa-moon'}"></i>`;
   $('#theme-toggle').setAttribute(
     'aria-label',
-    contrast
-      ? 'Világos mód bekapcsolása'
-      : dark
-        ? 'Kontraszt téma bekapcsolása'
-        : 'Sötét mód bekapcsolása'
+    dark ? 'Világos mód bekapcsolása' : 'Sötét mód bekapcsolása'
   );
 }
 const defaultThemeColors = {
@@ -392,6 +387,7 @@ function applyThemeColors(themeOverride, colorOverrides = {}) {
 }
 function showApp() {
   $('#auth-screen').classList.add('hidden');
+  $('#auth-background-video').pause();
   $('#app-shell').classList.remove('hidden');
   $('#sidebar-name').textContent = allapot.user.nickname;
   $('#sidebar-username').textContent = `@${allapot.user.username}`;
@@ -2398,14 +2394,72 @@ document.addEventListener('input', (event) => {
       : 'Adj meg egyetlen emojit vagy http(s) kép URL-t.'
   );
 });
+function chooseAuthBackground(useVideo) {
+  const warning = $('#motion-warning');
+  const video = $('#auth-background-video');
+  const image = $('#auth-background-image');
+  warning.classList.add('hidden');
+  if (!useVideo) {
+    video.pause();
+    video.classList.add('hidden');
+    image.classList.remove('hidden');
+  } else {
+    image.classList.add('hidden');
+    video.classList.remove('hidden');
+    video.play().catch(() => {
+      video.classList.add('hidden');
+      image.classList.remove('hidden');
+    });
+  }
+  $('#auth-form input[name="email"]').focus({ preventScroll: true });
+}
+$('#motion-warning-yes').addEventListener('click', () => chooseAuthBackground(true));
+$('#motion-warning-no').addEventListener('click', () => chooseAuthBackground(false));
+$('#motion-warning-yes').focus();
+$('#motion-warning').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') event.preventDefault();
+  if (event.key !== 'Tab') return;
+  const yes = $('#motion-warning-yes');
+  const no = $('#motion-warning-no');
+  if (event.shiftKey && document.activeElement === yes) {
+    event.preventDefault();
+    no.focus();
+  } else if (!event.shiftKey && document.activeElement === no) {
+    event.preventDefault();
+    yes.focus();
+  }
+});
 $$('.auth-tabs button').forEach((button) =>
   button.addEventListener('click', () => setAuthMode(button.dataset.auth))
 );
+const authPasswordInput = $('#auth-password');
+const authPasswordToggle = $('#auth-password-toggle');
+function setAuthPasswordVisibility(visible) {
+  authPasswordInput.type = visible ? 'text' : 'password';
+  authPasswordToggle.setAttribute('aria-pressed', String(visible));
+  authPasswordToggle.setAttribute(
+    'aria-label',
+    visible ? 'Jelszó elrejtése' : 'Jelszó megjelenítése nyomva tartva'
+  );
+}
+authPasswordToggle.addEventListener('pointerdown', (event) => {
+  event.preventDefault();
+  setAuthPasswordVisibility(true);
+  authPasswordToggle.setPointerCapture(event.pointerId);
+});
+['pointerup', 'pointercancel', 'lostpointercapture', 'blur'].forEach((eventName) =>
+  authPasswordToggle.addEventListener(eventName, () => setAuthPasswordVisibility(false))
+);
+authPasswordToggle.addEventListener('click', (event) => {
+  if (event.detail !== 0) return;
+  setAuthPasswordVisibility(authPasswordInput.type !== 'text');
+});
+authPasswordToggle.addEventListener('contextmenu', (event) => event.preventDefault());
 $('#theme-toggle').addEventListener('click', async () => {
   try {
-    const themeOrder = ['light', 'dark', 'contrast', 'contrast-dark'];
     const currentTheme = allapot.user.settings?.theme || 'light';
-    const theme = themeOrder[(themeOrder.indexOf(currentTheme) + 1) % themeOrder.length];
+    const isDark = currentTheme === 'dark' || currentTheme === 'contrast-dark';
+    const theme = isDark ? 'light' : 'dark';
     const colors = colorsForThemeSwitch(
       theme,
       currentTheme,
