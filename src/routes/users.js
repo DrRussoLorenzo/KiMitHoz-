@@ -237,7 +237,11 @@ router.patch('/me', async (keres, valasz, folytatas) => {
           if (
             !savedTheme ||
             !['light', 'dark', 'contrast', 'contrast-dark'].includes(savedTheme.theme) ||
-            typeof savedTheme.saved !== 'boolean' ||
+            savedTheme.saved !== true ||
+            (savedTheme.name !== undefined &&
+              (typeof savedTheme.name !== 'string' ||
+                !savedTheme.name.trim() ||
+                savedTheme.name.trim().length > 40)) ||
             colorKeys.some((key) => !/^#[0-9a-fA-F]{6}$/.test(savedTheme[key] || ''))
           )
             return valasz.status(400).json({ message: 'A saját téma adatai érvénytelenek.' });

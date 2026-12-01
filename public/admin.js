@@ -39,7 +39,9 @@ const config = {
         ? '<b>Admin</b>'
         : item.isBanned
           ? '<b class="admin-banned">Kitiltva</b>'
-          : 'Aktív',
+          : item.verificationStatus !== 'approved'
+            ? 'Ellenőrzésre vár'
+            : 'Aktív',
       dateText(item.createdAt),
     ],
     fields: (item) => [
@@ -310,6 +312,8 @@ const config = {
         reject: 'Elutasítás',
         ban: 'Kitiltás',
         unban: 'Feloldás',
+        'grant-admin': 'Admin jogosultság adása',
+        'revoke-admin': 'Admin jogosultság elvétele',
       };
       const action =
         item.action ||
@@ -500,7 +504,7 @@ function renderTable() {
               .map((cell) => `<td>${cell}</td>`)
               .join(
                 ''
-              )}${cfg.readOnly && !cfg.allowDelete ? '' : `<td><div class="admin-row-actions">${cfg.allowDelete ? `<button class="danger" data-delete="${esc(item._id)}" data-party="${esc(item.partyId)}">Törlés</button>` : activeTab === 'verification' ? `<button data-decision="approved" data-user="${esc(item._id)}">Elfogadás</button><button class="danger" data-decision="rejected" data-user="${esc(item._id)}">Elutasítás</button>` : `${activeTab === 'users' && item.role !== 'admin' ? `<button data-ban="${esc(item._id)}" data-banned="${Boolean(item.isBanned)}">${item.isBanned ? 'Feloldás' : 'Kitiltás'}</button>` : ''}<button data-edit="${esc(item._id)}">Szerkesztés</button><button class="danger" data-delete="${esc(item._id)}" ${activeTab === 'items' ? `data-party="${esc(item.partyId)}"` : ''}>Törlés</button>`}</div></td>`}</tr>`
+              )}${cfg.readOnly && !cfg.allowDelete ? '' : `<td><div class="admin-row-actions">${cfg.allowDelete ? `<button class="danger" data-delete="${esc(item._id)}" data-party="${esc(item.partyId)}">Törlés</button>` : activeTab === 'verification' ? `<button data-decision="approved" data-user="${esc(item._id)}">Elfogadás</button><button class="danger" data-decision="rejected" data-user="${esc(item._id)}">Elutasítás</button>` : `${activeTab === 'users' && item.role !== 'admin' ? `${item.verificationStatus === 'approved' && !item.isBanned ? `<button data-grant-admin="${esc(item._id)}">Adminná tétel</button>` : ''}<button data-ban="${esc(item._id)}" data-banned="${Boolean(item.isBanned)}">${item.isBanned ? 'Feloldás' : 'Kitiltás'}</button>` : activeTab === 'users' && item.role === 'admin' && item._id !== String(currentUser?._id) ? `<button class="danger" data-revoke-admin="${esc(item._id)}">Admin jog elvétele</button>` : ''}<button data-edit="${esc(item._id)}">Szerkesztés</button><button class="danger" data-delete="${esc(item._id)}" ${activeTab === 'items' ? `data-party="${esc(item.partyId)}"` : ''}>Törlés</button>`}</div></td>`}</tr>`
         )
         .join('')
     : `<tr><td class="admin-empty" colspan="${cfg.columns.length + (cfg.readOnly && !cfg.allowDelete ? 0 : 1)}">Nincs megjeleníthető rekord.</td></tr>`;
@@ -620,7 +624,15 @@ function showAuditDetails(item) {
     ['Adminisztrátor e-mail-címe', actor.email || '—'],
     ['Adminisztrátor azonosítója', idOf(actor) || '—'],
     ['Mit csinált az admin?', item.description || 'A művelet részlete nem érhető el.'],
-    ['Művelet típusa', item.action || '—'],
+    [
+      'Művelet típusa',
+      {
+        'grant-admin': 'Admin jogosultság adása',
+        'revoke-admin': 'Admin jogosultság elvétele',
+      }[item.action] ||
+        item.action ||
+        '—',
+    ],
     ['Művelet', methodLabels[item.method] || item.method || '—'],
     ['HTTP-metódus', item.method || '—'],
     ['Érintett adattípus', resourceLabels[item.resource] || item.resource || '—'],
@@ -848,6 +860,50 @@ document.addEventListener('click', async (event) => {
       const result = await request(`/users/${encodeURIComponent(ban.dataset.ban)}/ban`, {
         method: 'PATCH',
         body: JSON.stringify({ isBanned, reason }),
+      });
+      toast(result.message);
+      await refresh();
+    } catch (error) {
+      toast(error.message, true);
+    }
+    return;
+  }
+  const grantAdmin = event.target.closest('[data-grant-admin]');
+  if (grantAdmin) {
+    const user = records.find((item) => item._id === grantAdmin.dataset.grantAdmin);
+    if (!user) return;
+    if (
+      !window.confirm(
+        `Biztosan adminisztrátori jogosultságot adsz ${user.nickname} (@${user.username}) felhasználónak?`
+      )
+    )
+      return;
+    try {
+      const result = await request(`/users/${encodeURIComponent(user._id)}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role: 'admin' }),
+      });
+      toast(result.message);
+      await refresh();
+    } catch (error) {
+      toast(error.message, true);
+    }
+    return;
+  }
+  const revokeAdmin = event.target.closest('[data-revoke-admin]');
+  if (revokeAdmin) {
+    const user = records.find((item) => item._id === revokeAdmin.dataset.revokeAdmin);
+    if (!user) return;
+    if (
+      !window.confirm(
+        `Biztosan elveszed ${user.nickname} (@${user.username}) adminisztrátori jogosultságát?`
+      )
+    )
+      return;
+    try {
+      const result = await request(`/users/${encodeURIComponent(user._id)}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role: 'user' }),
       });
       toast(result.message);
       await refresh();

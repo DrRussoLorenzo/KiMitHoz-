@@ -88,6 +88,15 @@ async function start() {
   if (!process.env.JWT_SECRET) throw new Error('Hiányzik a JWT_SECRET környezeti változó.');
   await mongoose.connect(process.env.MONGODB_URI);
   await User.init();
+  // Eltávolítja a korábbi, egyetlen adminfiókot engedő indexet meglévő adatbázisokból is.
+  const userIndexes = await User.collection.indexes();
+  const singleAdminIndex = userIndexes.find(
+    (index) =>
+      index.unique &&
+      index.key?.role === 1 &&
+      index.partialFilterExpression?.role === 'admin'
+  );
+  if (singleAdminIndex) await User.collection.dropIndex(singleAdminIndex.name);
   await archiveExpiredParties();
   const archivIdozito = setInterval(
     () => {

@@ -62,6 +62,7 @@ const felhasznaloAdatSchema = new mongoose.Schema(
           {
             theme: { type: String, enum: ['light', 'dark', 'contrast', 'contrast-dark'] },
             saved: { type: Boolean, default: false },
+            name: { type: String, trim: true, maxlength: 40 },
             primary: { type: String, match: /^#[0-9a-fA-F]{6}$/ },
             accent: { type: String, match: /^#[0-9a-fA-F]{6}$/ },
             background: { type: String, match: /^#[0-9a-fA-F]{6}$/ },
@@ -76,11 +77,6 @@ const felhasznaloAdatSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
-felhasznaloAdatSchema.index(
-  { role: 1 },
-  { unique: true, partialFilterExpression: { role: 'admin' } }
-);
-
 // Bulik, résztvevők és a közösen hozott tételek.
 // A résztvevők és a felajánlott tételek az adott bulihoz kapcsolódó listák.
 const esemenyAdatSchema = new mongoose.Schema(
@@ -216,7 +212,17 @@ const adminNaploAdatSchema = new mongoose.Schema(
     method: { type: String, enum: ['POST', 'PATCH', 'PUT', 'DELETE'], required: true },
     action: {
       type: String,
-      enum: ['create', 'update', 'delete', 'approve', 'reject', 'ban', 'unban'],
+      enum: [
+        'create',
+        'update',
+        'delete',
+        'approve',
+        'reject',
+        'ban',
+        'unban',
+        'grant-admin',
+        'revoke-admin',
+      ],
       default: 'update',
     },
     description: { type: String, default: '', maxlength: 600 },

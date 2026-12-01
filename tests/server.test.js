@@ -391,6 +391,7 @@ describe('Szerver és adatbázis', () => {
       nickname: 'Színteszt',
       passwordHash: 'test-password-hash',
     });
+    expect(user.settings.customThemes).toEqual([]);
     const token = jwt.sign({ sub: user._id.toString() }, process.env.JWT_SECRET);
     const colors = {
       primary: '#123abc',
@@ -430,6 +431,12 @@ describe('Szerver és adatbázis', () => {
       .send({ settings: { theme: 'contrast-dark' } })
       .expect(200);
     expect((await User.findById(user._id)).settings.theme).toBe('contrast-dark');
+    const renamedThemeResponse = await request(app)
+      .patch('/api/users/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ settings: { customThemes: [{ ...customThemes[0], name: 'Saját lila' }] } })
+      .expect(200);
+    expect(renamedThemeResponse.body.user.settings.customThemes[0].name).toBe('Saját lila');
     await request(app)
       .patch('/api/users/me')
       .set('Authorization', `Bearer ${token}`)
@@ -438,7 +445,17 @@ describe('Szerver és adatbázis', () => {
     await request(app)
       .patch('/api/users/me')
       .set('Authorization', `Bearer ${token}`)
+      .send({ settings: { customThemes: [{ ...customThemes[0], name: '   ' }] } })
+      .expect(400);
+    await request(app)
+      .patch('/api/users/me')
+      .set('Authorization', `Bearer ${token}`)
       .send({ settings: { customThemes: [...customThemes, customThemes[0]] } })
+      .expect(400);
+    await request(app)
+      .patch('/api/users/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ settings: { customThemes: [{ ...customThemes[0], saved: false }] } })
       .expect(400);
   });
 
@@ -1129,6 +1146,106 @@ describe('Szerver és adatbázis', () => {
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
     expect(unmatchedFilter.body.auditLogs).toHaveLength(0);
+  });
+
+  it('admin jogot adhat egy jóváhagyott felhasználónak és naplózza a műveletet', async () => {
+    const admin = await User.create({
+      email: 'role-admin@example.com',
+      username: 'role_admin',
+      nickname: 'Jogosultság admin',
+      passwordHash: 'test-password-hash',
+      role: 'admin',
+    });
+    const target = await User.create({
+      email: 'role-target@example.com',
+      username: 'role_target',
+      nickname: 'Kiválasztott felhasználó',
+      passwordHash: 'test-password-hash',
+    });
+    const token = jwt.sign({ sub: admin._id.toString() }, process.env.JWT_SECRET);
+
+    const response = await request(app)
+      .patch(`/api/admin/users/${target._id}/role`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: 'admin' })
+      .expect(200);
+
+    expect(response.body.user.role).toBe('admin');
+    expect((await User.findById(admin._id)).role).toBe('admin');
+    expect((await User.findById(target._id)).role).toBe('admin');
+
+    const logs = await request(app)
+      .get('/api/admin/audit-logs?action=grant-admin')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(logs.body.auditLogs).toHaveLength(1);
+    expect(logs.body.auditLogs[0]).toMatchObject({
+      action: 'grant-admin',
+      resource: 'users',
+      resourceId: String(target._id),
+      resourceName: 'Kiválasztott felhasználó',
+      description: 'Admin jogosultság adása: Kiválasztott felhasználó',
+    });
+
+    const revokeResponse = await request(app)
+      .patch(`/api/admin/users/${target._id}/role`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: 'user' })
+      .expect(200);
+    expect(revokeResponse.body.user.role).toBe('user');
+    expect((await User.findById(admin._id)).role).toBe('admin');
+
+    const revocations = await request(app)
+      .get('/api/admin/audit-logs?action=revoke-admin')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(revocations.body.auditLogs).toHaveLength(1);
+    expect(revocations.body.auditLogs[0]).toMatchObject({
+      action: 'revoke-admin',
+      resourceId: String(target._id),
+      description: 'Admin jogosultság elvétele: Kiválasztott felhasználó',
+    });
+  });
+
+  it('csak admin adhat admin jogot, és az általános szerkesztés nem módosíthat szerepkört', async () => {
+    const admin = await User.create({
+      email: 'role-guard-admin@example.com',
+      username: 'role_guard_admin',
+      nickname: 'Jogosultság ellenőrző admin',
+      passwordHash: 'test-password-hash',
+      role: 'admin',
+    });
+    const regularUser = await User.create({
+      email: 'role-guard-user@example.com',
+      username: 'role_guard_user',
+      nickname: 'Normál felhasználó',
+      passwordHash: 'test-password-hash',
+    });
+    const adminToken = jwt.sign({ sub: admin._id.toString() }, process.env.JWT_SECRET);
+    const userToken = jwt.sign({ sub: regularUser._id.toString() }, process.env.JWT_SECRET);
+
+    await request(app)
+      .patch(`/api/admin/users/${regularUser._id}/role`)
+      .send({ role: 'admin' })
+      .expect(401);
+    await request(app)
+      .patch(`/api/admin/users/${regularUser._id}/role`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ role: 'admin' })
+      .expect(403);
+    await request(app)
+      .patch(`/api/admin/users/${regularUser._id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ role: 'admin' })
+      .expect(200);
+    await request(app)
+      .patch(`/api/admin/users/${admin._id}/role`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ role: 'user' })
+      .expect(400);
+
+    expect((await User.findById(regularUser._id)).role).toBe('user');
+    expect((await User.findById(admin._id)).role).toBe('admin');
   });
 
   it('csak a ténylegesen módosult mezőket írja az admin naplóba', async () => {

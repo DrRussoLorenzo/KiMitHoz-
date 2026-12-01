@@ -1162,21 +1162,30 @@ function profilePage() {
   const fallbackColors =
     defaultThemeColors[allapot.user.settings?.theme] || defaultThemeColors.light;
   const colors = { ...fallbackColors, ...(allapot.user.settings?.colors || {}) };
-  const savedThemes = allapot.user.settings?.customThemes || [];
-  const presetMarkup = (theme, presets) =>
+  const savedThemes = (allapot.user.settings?.customThemes || []).filter((theme) => theme?.saved);
+  const presetMarkup = (presets) =>
     `<div class="theme-preset-list">${presets
       .map(
-        (preset) =>
+        ({ theme, ...preset }) =>
           `<button type="button" class="theme-preset" data-theme-preset="${theme}" data-colors="${esc(JSON.stringify(preset))}" aria-label="${esc(preset.name)}"><span class="theme-preset-swatch" style="--preset-primary:${preset.primary};--preset-accent:${preset.accent};--preset-background:${preset.background};--preset-selection:${preset.selection};--preset-field:${preset.field}"></span><span>${esc(preset.name)}</span></button>`
       )
       .join('')}</div>`;
-  const presetButtons = `<details class="theme-dropdown"><summary>Világos témák</summary>${presetMarkup('light', themePresets.light)}${presetMarkup('contrast', themePresets.contrast)}</details><details class="theme-dropdown"><summary>Sötét / fekete témák</summary>${presetMarkup('dark', themePresets.dark)}${presetMarkup('contrast-dark', themePresets['contrast-dark'])}</details><details class="theme-dropdown"><summary>Saját témák</summary><div class="custom-theme-slots">${[0, 1]
-    .map((slot) => {
-      const saved = savedThemes[slot]?.saved ? savedThemes[slot] : null;
-      return `<div class="custom-theme-slot"><div><strong>Saját téma ${slot + 1}</strong><small>${saved ? 'Mentett téma elérhető' : 'Még nincs elmentve'}</small></div><div class="custom-theme-actions"><button type="button" class="button button-outline button-small" data-action="save-theme-slot" data-slot="${slot}">Mentés ide</button><button type="button" class="button button-outline button-small" data-action="load-theme-slot" data-slot="${slot}" ${saved ? '' : 'disabled'}>Betöltés</button></div></div>`;
-    })
-    .join('')}</div></details>`;
-  return `${heading('RÓLAD SZÓL', 'Profilom', 'Állítsd be a profilodat.')}<section class="surface-card"><form id="profile-form"><div class="profile-heading-row"><div id="profile-avatar-preview">${avatar}</div>${profileAgeMarkup(allapot.user)}</div><label class="field file-upload-field">Profilkép feltöltése<span class="file-upload-control"><i class="fa-regular fa-image" aria-hidden="true"></i><span class="file-upload-copy"><strong>Válassz egy képet</strong><small class="file-upload-name">JPG, PNG vagy WebP · legfeljebb 5 MB</small></span><i class="fa-solid fa-arrow-up-from-bracket file-upload-arrow" aria-hidden="true"></i></span><input id="profile-avatar-upload" class="file-upload-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Profilkép feltöltése"></label><label class="field">Vagy profilkép URL-je<input name="avatar" type="url" maxlength="2048" value="${esc(allapot.user.avatar || '')}" placeholder="https://pelda.hu/profilkep.jpg"><small>URL megadása esetén a Mentés gombbal módosíthatod a képet.</small></label><label class="field">Becenév<input name="nickname" value="${esc(allapot.user.nickname)}" required></label><label class="field">Bemutatkozás<textarea name="bio">${esc(allapot.user.bio || '')}</textarea></label><label class="setting-row"><strong>Sötét megjelenés</strong><input class="setting-switch" type="checkbox" name="theme" aria-label="Sötét megjelenés" ${allapot.user.settings?.theme === 'dark' ? 'checked' : ''}></label><fieldset class="theme-color-settings"><legend>Téma színei</legend><p class="muted">Válassz egy alap palettát, vagy állítsd be külön az öt színt.</p>${presetButtons}<label>Gombok színe<input type="color" name="primaryColor" value="${colors.primary}" aria-label="Gombok színe"></label><label>Kijelölő szín (körvonal)<input type="color" name="accentColor" value="${colors.accent}" aria-label="Kijelölő szín (körvonal)"></label><label>Háttérszín<input type="color" name="backgroundColor" value="${colors.background}" aria-label="Háttérszín"></label><label>Menük színe<input type="color" name="selectionColor" value="${colors.selection}" aria-label="Menük színe"></label><label>Mezők színe<input type="color" name="fieldColor" value="${colors.field || colors.selection}" aria-label="Mezők színe"></label></fieldset><div class="setting-row"><strong>Nyelv</strong><select name="language" aria-label="Felület nyelve"><option value="hu" ${allapot.user.settings?.language === 'hu' || !allapot.user.settings?.language ? 'selected' : ''}>Magyar</option><option value="en" ${allapot.user.settings?.language === 'en' ? 'selected' : ''}>English</option><option value="de" ${allapot.user.settings?.language === 'de' ? 'selected' : ''}>Deutsch</option></select></div><label class="setting-row"><strong>Értesítések</strong><input class="setting-switch" type="checkbox" name="notifications" aria-label="Értesítések" ${allapot.user.settings?.notifications !== false ? 'checked' : ''}></label><button class="button button-dark" type="submit">Mentés</button><button class="button button-outline" type="button" data-action="logout">Kijelentkezés</button></form></section>`;
+  const presetButtons = `<details class="theme-dropdown"><summary>Világos témák</summary>${presetMarkup([
+    ...themePresets.light.map((preset) => ({ ...preset, theme: 'light' })),
+    ...themePresets.contrast.map((preset) => ({ ...preset, theme: 'contrast' })),
+  ])}</details><details class="theme-dropdown"><summary>Sötét / fekete témák</summary>${presetMarkup([
+    ...themePresets.dark.map((preset) => ({ ...preset, theme: 'dark' })),
+    ...themePresets['contrast-dark'].map((preset) => ({ ...preset, theme: 'contrast-dark' })),
+  ])}</details><details class="theme-dropdown"><summary>Saját témák</summary><div class="custom-theme-slots">${savedThemes.length
+    ? savedThemes
+        .map(
+          (saved, slot) =>
+            `<div class="custom-theme-slot"><div><strong>${esc(saved.name || `Saját téma ${slot + 1}`)}</strong><small>Mentett téma elérhető</small></div><div class="custom-theme-actions"><button type="button" class="button button-outline button-small" data-action="rename-theme-slot" data-slot="${slot}">Átnevezés</button><button type="button" class="button button-outline button-small" data-action="save-theme-slot" data-slot="${slot}">Frissítés</button><button type="button" class="button button-outline button-small" data-action="load-theme-slot" data-slot="${slot}">Betöltés</button><button type="button" class="button button-outline button-small custom-theme-delete" data-action="delete-theme-slot" data-slot="${slot}" aria-label="${esc(saved.name || `Saját téma ${slot + 1}`)} törlése" title="Törlés"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button></div></div>`
+        )
+        .join('')
+    : '<p class="muted custom-theme-empty">Még nincs saját témád. A színbeállításoknál a Mentés gombbal adhatsz hozzá egyet.</p>'}</div></details>`;
+  return `${heading('RÓLAD SZÓL', 'Profilom', 'Állítsd be a profilodat.')}<section class="surface-card"><form id="profile-form"><div class="profile-heading-row"><div id="profile-avatar-preview">${avatar}</div>${profileAgeMarkup(allapot.user)}</div><label class="field file-upload-field">Profilkép feltöltése<span class="file-upload-control"><i class="fa-regular fa-image" aria-hidden="true"></i><span class="file-upload-copy"><strong>Válassz egy képet</strong><small class="file-upload-name">JPG, PNG vagy WebP · legfeljebb 5 MB</small></span><i class="fa-solid fa-arrow-up-from-bracket file-upload-arrow" aria-hidden="true"></i></span><input id="profile-avatar-upload" class="file-upload-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Profilkép feltöltése"></label><label class="field">Vagy profilkép URL-je<input name="avatar" type="url" maxlength="2048" value="${esc(allapot.user.avatar || '')}" placeholder="https://pelda.hu/profilkep.jpg"><small>URL megadása esetén a Mentés gombbal módosíthatod a képet.</small></label><label class="field">Becenév<input name="nickname" value="${esc(allapot.user.nickname)}" required></label><label class="field">Bemutatkozás<textarea name="bio">${esc(allapot.user.bio || '')}</textarea></label><label class="setting-row"><strong>Sötét megjelenés</strong><input class="setting-switch" type="checkbox" name="theme" aria-label="Sötét megjelenés" ${allapot.user.settings?.theme === 'dark' ? 'checked' : ''}></label><fieldset class="theme-color-settings"><legend>Téma színei</legend><p class="muted">Válassz egy alap palettát, vagy állítsd be külön az öt színt.</p>${presetButtons}<div class="theme-color-row"><div class="theme-color-pickers"><label>Gombok színe<input type="color" name="primaryColor" value="${colors.primary}" aria-label="Gombok színe"></label><label>Kijelölő szín (körvonal)<input type="color" name="accentColor" value="${colors.accent}" aria-label="Kijelölő szín (körvonal)"></label><label>Háttérszín<input type="color" name="backgroundColor" value="${colors.background}" aria-label="Háttérszín"></label><label>Menük színe<input type="color" name="selectionColor" value="${colors.selection}" aria-label="Menük színe"></label><label>Mezők színe<input type="color" name="fieldColor" value="${colors.field}" aria-label="Mezők színe"></label></div><button type="button" class="button button-dark custom-theme-save" data-action="save-current-theme" ${savedThemes.length >= 2 ? 'disabled' : ''}>Mentés a saját témák közé</button></div>
+    </fieldset><div class="setting-row"><strong>Nyelv</strong><select name="language" aria-label="Felület nyelve"><option value="hu" ${allapot.user.settings?.language === 'hu' || !allapot.user.settings?.language ? 'selected' : ''}>Magyar</option><option value="en" ${allapot.user.settings?.language === 'en' ? 'selected' : ''}>English</option><option value="de" ${allapot.user.settings?.language === 'de' ? 'selected' : ''}>Deutsch</option></select></div><label class="setting-row"><strong>Értesítések</strong><input class="setting-switch" type="checkbox" name="notifications" aria-label="Értesítések" ${allapot.user.settings?.notifications !== false ? 'checked' : ''}></label><button class="button button-dark" type="submit">Mentés</button><button class="button button-outline" type="button" data-action="logout">Kijelentkezés</button></form></section>`;
 }
 // Teljes méretben nyitja meg a profilképet vagy a feltöltött képet.
 function openImageViewer(imageUrl) {
@@ -1326,7 +1335,7 @@ function renderParty(p) {
     .map((item) => {
       const itemOwnerId = item.user?._id || item.user;
       const canDeleteItem = isHost || itemOwnerId?.toString() === allapot.user.id;
-      return `<div class="contribution-row">${itemIconMarkup(item.icon || '✳')}<div class="person-details"><strong>${userContentMarkup(item.name)} × ${userContentMarkup(item.quantity)}</strong><small>${esc(item.user?.nickname || '')}</small></div><strong class="contribution-price">${formatFt(Number(item.price) || 0)}</strong>${canDeleteItem ? `<button class="button button-outline button-small item-delete" data-action="delete-item" data-party="${esc(p._id)}" data-item="${esc(item._id)}" aria-label="${esc(item.name)} törlése">Törlés</button>` : ''}</div>`;
+      return `<div class="contribution-row">${itemIconMarkup(item.icon || '✳')}<div class="person-details"><strong>${userContentMarkup(item.name)} × ${userContentMarkup(item.quantity)}</strong><small>${esc(item.user?.nickname || '')}</small></div><strong class="contribution-price">${formatFt(Number(item.price) || 0)}</strong>${canDeleteItem ? `<button class="button button-outline button-small music-delete" data-action="delete-music-track" data-party="${esc(p._id)}" data-playlist="" data-track="${esc(item._id)}" aria-label="${esc(item.name)} törlése">×</button>` : ''}</div>`;
     })
     .join('');
   const canInviteFriends = isHost || statusOf(p) === 'going';
@@ -1509,7 +1518,7 @@ document.addEventListener('click', async (event) => {
     form.elements.accentColor.value = colors.accent;
     form.elements.backgroundColor.value = colors.background;
     form.elements.selectionColor.value = colors.selection;
-    form.elements.fieldColor.value = colors.field || colors.selection;
+    form.elements.fieldColor.value = colors.field;
     applyThemeColors(theme, colors);
     syncThemeToggle(theme);
     applyMapTheme();
@@ -1543,36 +1552,71 @@ document.addEventListener('click', async (event) => {
   if (!button) return;
   const action = button.dataset.action;
   try {
-    if (action === 'save-theme-slot' || action === 'load-theme-slot') {
+    if (
+      action === 'save-current-theme' ||
+      action === 'save-theme-slot' ||
+      action === 'load-theme-slot' ||
+      action === 'rename-theme-slot' ||
+      action === 'delete-theme-slot'
+    ) {
       const form = button.closest('#profile-form');
       if (!form) return;
       const slot = Number(button.dataset.slot);
-      if (!Number.isInteger(slot) || slot < 0 || slot > 1) return;
-      const customThemes = [...(allapot.user.settings?.customThemes || [])];
-      if (action === 'save-theme-slot') {
-        const colors = {
-          primary: form.elements.primaryColor.value,
-          accent: form.elements.accentColor.value,
-          background: form.elements.backgroundColor.value,
-          selection: form.elements.selectionColor.value,
-          field: form.elements.fieldColor.value,
-        };
-        while (customThemes.length <= slot)
-          customThemes.push({ theme: 'light', saved: false, ...defaultThemeColors.light });
-        customThemes[slot] = {
-          theme: form.dataset.themeMode || allapot.user.settings?.theme || 'light',
-          saved: true,
-          ...colors,
-        };
+      const customThemes = (allapot.user.settings?.customThemes || []).filter(
+        (savedTheme) => savedTheme?.saved
+      );
+      if (action === 'rename-theme-slot' || action === 'delete-theme-slot') {
+        if (!Number.isInteger(slot) || slot < 0 || slot >= customThemes.length) return;
+        const themeName = customThemes[slot].name || `Saját téma ${slot + 1}`;
+        if (action === 'delete-theme-slot') {
+          if (!window.confirm(`Törlöd a(z) „${themeName}” saját témát?`)) return;
+          customThemes.splice(slot, 1);
+        } else {
+          const nextName = window.prompt('A saját téma új neve:', themeName);
+          if (nextName === null) return;
+          const trimmedName = nextName.trim();
+          if (!trimmedName || trimmedName.length > 40)
+            return toast('A név 1–40 karakter hosszú legyen.', true);
+          customThemes[slot] = { ...customThemes[slot], name: trimmedName };
+        }
         const { user } = await api('/users/me', {
           method: 'PATCH',
           body: JSON.stringify({ settings: { customThemes } }),
         });
         allapot.user = { ...user, id: user.id || user._id };
         await render();
-        toast(`A saját téma elmentve (${slot + 1}. hely).`);
+        toast(action === 'delete-theme-slot' ? 'A saját téma törölve.' : 'A saját téma átnevezve.');
         return;
       }
+      if (action === 'save-current-theme' || action === 'save-theme-slot') {
+        if (action === 'save-theme-slot' && (!Number.isInteger(slot) || slot < 0 || slot > 1))
+          return;
+        const targetSlot = action === 'save-current-theme' ? customThemes.length : slot;
+        if (targetSlot > customThemes.length)
+          return toast('A témákat sorrendben mentsd el, hogy ne maradjon üres hely.');
+        if (targetSlot === customThemes.length && customThemes.length >= 2)
+          return toast('Legfeljebb két saját témát menthetsz el.', true);
+        const savedTheme = {
+          theme: form.dataset.themeMode || allapot.user.settings?.theme || 'light',
+          saved: true,
+          name: customThemes[targetSlot]?.name || `Saját téma ${targetSlot + 1}`,
+          primary: form.elements.primaryColor.value,
+          accent: form.elements.accentColor.value,
+          background: form.elements.backgroundColor.value,
+          selection: form.elements.selectionColor.value,
+          field: form.elements.fieldColor.value,
+        };
+        customThemes[targetSlot] = savedTheme;
+        const { user } = await api('/users/me', {
+          method: 'PATCH',
+          body: JSON.stringify({ settings: { customThemes } }),
+        });
+        allapot.user = { ...user, id: user.id || user._id };
+        await render();
+        toast(`A saját téma elmentve (${targetSlot + 1}. hely).`);
+        return;
+      }
+      if (!Number.isInteger(slot) || slot < 0 || slot > 1) return;
       const saved = customThemes[slot];
       if (!saved?.saved) return;
       const colors = {
@@ -1851,7 +1895,7 @@ document.addEventListener('click', async (event) => {
     if (action === 'create') partyModal();
     if (action === 'edit-party' && allapot.activeParty?.host?._id === allapot.user.id)
       partyModal(allapot.activeParty);
-    if (action === 'join-code') joinModal($('#invite-code')?.value || '');
+    if (action === 'join-code' ) joinModal($('#invite-code')?.value || '');
     if (action === 'find-address') await findPartyAddress();
     if (action === 'view-party') await openParty(button.dataset.party);
     if (action === 'close-modal' || (action === 'dismiss-modal' && event.target === button))

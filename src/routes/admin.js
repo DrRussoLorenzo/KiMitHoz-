@@ -64,12 +64,17 @@ const changedFieldLabels = {
   read: 'olvasottság',
   text: 'üzenet szövege',
   password: 'jelszó',
+  role: 'jogosultság',
 };
 /** Meghatározza a naplóbejegyzés művelettípusát az útvonal és a kérés alapján. */
 function auditAction(req, resource, segments) {
   if (resource === 'verification-requests' && segments[2] === 'decision')
     return req.body?.decision === 'approved' ? 'approve' : 'reject';
   if (resource === 'users' && segments[2] === 'ban') return req.body?.isBanned ? 'ban' : 'unban';
+  if (resource === 'users' && segments[2] === 'role') {
+    if (req.body?.role === 'admin') return 'grant-admin';
+    if (req.body?.role === 'user') return 'revoke-admin';
+  }
   return (
     { POST: 'create', PATCH: 'update', PUT: 'update', DELETE: 'delete' }[req.method] || 'update'
   );
@@ -240,6 +245,8 @@ function describeAuditAction(action, resource, name, body, changedFields) {
   if (action === 'reject') return `Regisztráció elutasítása${namedTarget}`;
   if (action === 'ban') return `Felhasználó kitiltása${namedTarget}`;
   if (action === 'unban') return `Felhasználó kitiltásának feloldása${namedTarget}`;
+  if (action === 'grant-admin') return `Admin jogosultság adása${namedTarget}`;
+  if (action === 'revoke-admin') return `Admin jogosultság elvétele${namedTarget}`;
   if (action === 'create') {
     const fields = auditFieldSummary(body, changedFields);
     return `Új ${target} létrehozása${namedTarget}${fields.length ? ` · Megadott mezők: ${fields.join(', ')}` : ''}`;
@@ -372,7 +379,7 @@ router.use(async (req, res, next) => {
   next();
 });
 const userFields =
-  'email username nickname age avatar bio role isBanned banReason bannedAt settings friends friendRequests createdAt';
+  'email username nickname age avatar bio role isBanned banReason bannedAt verificationStatus settings friends friendRequests createdAt';
 const pageSize = 50;
 /** A lekérdezési paraméterből pozitív oldalszámot állít elő. */
 const pageFor = (req) => Math.max(1, Number.parseInt(req.query.page, 10) || 1);
@@ -552,7 +559,17 @@ router.get('/audit-logs', async (req, res, next) => {
         ],
       });
     if (
-      ['create', 'update', 'delete', 'approve', 'reject', 'ban', 'unban'].includes(req.query.action)
+      [
+        'create',
+        'update',
+        'delete',
+        'approve',
+        'reject',
+        'ban',
+        'unban',
+        'grant-admin',
+        'revoke-admin',
+      ].includes(req.query.action)
     )
       conditions.push({ action: req.query.action });
     const filter = conditions.length ? { $and: conditions } : {};
@@ -634,6 +651,56 @@ router.post('/users', async (req, res, next) => {
   }
 });
 
+router.patch('/users/:id/role', async (req, res, next) => {
+  try {
+    if (!/^[a-f\d]{24}$/i.test(req.params.id))
+      return res.status(400).json({ message: 'Érvénytelen felhasználó-azonosító.' });
+    if (!['admin', 'user'].includes(req.body.role))
+      return res
+        .status(400)
+        .json({ message: 'Érvényes szerepkört adj meg: admin vagy user.' });
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ message: 'A felhasználó nem található.' });
+    if (user.role === req.body.role)
+      return res.status(409).json({
+        message:
+          req.body.role === 'admin'
+            ? 'A felhasználó már adminisztrátor.'
+            : 'A felhasználó nem adminisztrátor.',
+      });
+    if (req.body.role === 'user') {
+      if (user._id.equals(req.user._id))
+        return res.status(400).json({ message: 'A saját admin jogosultságodat nem veheted el.' });
+      const otherAdmins = await User.countDocuments({
+        role: 'admin',
+        _id: { $ne: user._id },
+      });
+      if (!otherAdmins)
+        return res.status(400).json({ message: 'Az utolsó admin jogosultsága nem vehető el.' });
+      user.role = 'user';
+      await user.save();
+      return res.json({
+        message: `${user.nickname} admin jogosultságát elvetted.`,
+        user: await User.findById(user._id).select(userFields).lean(),
+      });
+    }
+    if (user.isBanned)
+      return res.status(400).json({ message: 'Kitiltott fiók nem tehető adminisztrátorrá.' });
+    if (user.verificationStatus !== 'approved')
+      return res
+        .status(400)
+        .json({ message: 'Csak jóváhagyott regisztrációjú felhasználó tehető adminisztrátorrá.' });
+    user.role = 'admin';
+    await user.save();
+    res.json({
+      message: `${user.nickname} adminisztrátori jogosultságot kapott.`,
+      user: await User.findById(user._id).select(userFields).lean(),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.patch('/users/:id', async (req, res, next) => {
   try {
     const user = await User.findById(req.params.id).select('+passwordHash');
@@ -706,7 +773,7 @@ router.delete('/users/:id', async (req, res, next) => {
     const user = await User.findById(req.params.id).select('_id role +verificationDocuments');
     if (!user) return res.status(404).json({ message: 'A felhasználó nem található.' });
     if (user.role === 'admin')
-      return res.status(400).json({ message: 'Az egyetlen admin fiók nem törölhető.' });
+      return res.status(400).json({ message: 'Admin fiók nem törölhető.' });
     const hosted = await Party.find({ host: user._id }).select('_id +galleryImages.filename');
     const partyIds = hosted.map((party) => party._id);
     await Promise.all(
