@@ -50,6 +50,7 @@ const felhasznaloAdatSchema = new mongoose.Schema(
       },
       language: { type: String, enum: ['hu', 'en', 'de'], default: 'hu' },
       notifications: { type: Boolean, default: true },
+      chatHotkey: { type: String, default: 'Tab', maxlength: 32 },
       colors: {
         primary: { type: String, match: /^#[0-9a-fA-F]{6}$/ },
         accent: { type: String, match: /^#[0-9a-fA-F]{6}$/ },
@@ -83,6 +84,8 @@ const esemenyAdatSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true, maxlength: 90 },
     coverImage: { type: String, default: '', maxlength: 2048 },
+    cardGradientStart: { type: String, match: /^#[0-9a-fA-F]{6}$/, default: '#654de6' },
+    cardGradientEnd: { type: String, match: /^#[0-9a-fA-F]{6}$/, default: '#9767dd' },
     description: { type: String, default: '', maxlength: 1200 },
     host: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     visibility: { type: String, enum: ['private', 'public'], default: 'private' },

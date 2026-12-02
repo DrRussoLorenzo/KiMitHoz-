@@ -81,6 +81,46 @@ describe('Szerver és adatbázis', () => {
     expect(savedUser.username).toBe('teszt_user');
   });
 
+  it('a bulik létrehozásakor és szerkesztésekor menti a kártya gradient színeit', async () => {
+    const user = await User.create({
+      email: 'party-gradient@example.com',
+      username: 'party_gradient',
+      nickname: 'Gradient teszt',
+      age: 25,
+      passwordHash: 'test-password-hash',
+    });
+    const token = jwt.sign({ sub: user._id.toString() }, process.env.JWT_SECRET);
+    const created = await request(app)
+      .post('/api/parties')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        title: 'Gradient tesztbuli',
+        date: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        location: 'Budapest',
+        cardGradientStart: '#123456',
+        cardGradientEnd: '#abcdef',
+      })
+      .expect(201);
+
+    expect(created.body.party).toMatchObject({
+      cardGradientStart: '#123456',
+      cardGradientEnd: '#abcdef',
+    });
+
+    const updated = await request(app)
+      .patch(`/api/parties/${created.body.party._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ cardGradientEnd: '#ff6600' })
+      .expect(200);
+    expect(updated.body.party.cardGradientEnd).toBe('#ff6600');
+
+    await request(app)
+      .patch(`/api/parties/${created.body.party._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ cardGradientStart: 'red' })
+      .expect(400);
+  });
+
   it('a jelenlét heartbeat frissíti a barát online állapotát és visszaadja a számát', async () => {
     const user = await User.create({
       email: 'presence@example.com',
@@ -311,6 +351,31 @@ describe('Szerver és adatbázis', () => {
       expect(response.body.user.settings.language).toBe(language);
       expect((await User.findById(user._id)).settings.language).toBe(language);
     }
+  });
+
+  it('a profilban menthető a chat billentyűparancsa, alapértéke Tab', async () => {
+    const user = await User.create({
+      email: 'chat-hotkey@example.com',
+      username: 'chat_hotkey',
+      nickname: 'Chat gyorsbillentyű',
+      passwordHash: 'test-password-hash',
+    });
+    const token = jwt.sign({ sub: user._id.toString() }, process.env.JWT_SECRET);
+    expect(user.settings.chatHotkey).toBe('Tab');
+
+    const response = await request(app)
+      .patch('/api/users/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ settings: { chatHotkey: 'g' } })
+      .expect(200);
+    expect(response.body.user.settings.chatHotkey).toBe('g');
+    expect((await User.findById(user._id)).settings.chatHotkey).toBe('g');
+
+    await request(app)
+      .patch('/api/users/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ settings: { chatHotkey: 'Enter' } })
+      .expect(400);
   });
 
   it('hitelesített kérésben lefordítja a kártyák felhasználói szövegét Google Cloud Translationnel', async () => {

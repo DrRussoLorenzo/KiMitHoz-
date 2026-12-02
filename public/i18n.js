@@ -144,6 +144,12 @@
     },
     Bemutatkozás: { en: 'About me', de: 'Über mich' },
     'Sötét megjelenés': { en: 'Dark appearance', de: 'Dunkles Design' },
+    'Chat megnyitó billentyűje': { en: 'Chat toggle key', de: 'Chat-Taste' },
+    'A buli oldalán ezzel nyithatod meg és zárhatod be a chatet.': {
+      en: 'Use this key to open and close the chat on a party page.',
+      de: 'Mit dieser Taste kannst du den Chat auf einer Partyseite öffnen und schließen.',
+    },
+    'Nyomj le egy billentyűt…': { en: 'Press a key…', de: 'Taste drücken…' },
     'Téma színei': { en: 'Theme colors', de: 'Designfarben' },
     'Válaszd ki az oldal öt fő színét.': {
       en: 'Choose the five main colors of the site.',
@@ -269,6 +275,13 @@
     'Buli szerkesztése': { en: 'Edit party', de: 'Party bearbeiten' },
     'A buli neve': { en: 'Party name', de: 'Name der Party' },
     'Borítókép URL-je': { en: 'Cover image URL', de: 'Titelbild-URL' },
+    'A buli kártyájának színei': { en: 'Party card colors', de: 'Farben der Partykarte' },
+    'A részletek fejlécén és a kártyán is megjelenő színátmenet.': {
+      en: 'The gradient shown on the details header and party card.',
+      de: 'Der Farbverlauf für die Detailkopfzeile und Partykarte.',
+    },
+    'Első szín': { en: 'First color', de: 'Erste Farbe' },
+    'Második szín': { en: 'Second color', de: 'Zweite Farbe' },
     'Vagy válassz egy JPG, PNG, GIF vagy WebP képet (max. 5 MB).': {
       en: 'Or choose a JPG, PNG, GIF or WebP image (max. 5 MB).',
       de: 'Oder wähle ein JPG-, PNG-, GIF- oder WebP-Bild (max. 5 MB).',

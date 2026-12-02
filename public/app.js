@@ -146,6 +146,10 @@ let partyLocationMap;
 let partyLocationMarker;
 let partyChatTimer;
 let partyMusicTimer;
+let partyChatTrackedPartyId = null;
+let partyChatSnapshotReady = false;
+let partyChatKnownMessageIds = new Set();
+let partyChatHasUnread = false;
 let presenceTimer;
 let youtubeApiPromise;
 let youtubePlayerInstance;
@@ -585,7 +589,7 @@ function empty(icon, title, text, button = '') {
 function card(p) {
   const going = (p.members || []).filter((member) => member.status === 'going');
   return `<article class="party-card" data-party="${p._id}">
-    <div class="party-cover">${p.coverImage ? `<img class="party-cover-image" src="${esc(p.coverImage)}" alt="${esc(p.title)} borítóképe" loading="lazy">` : ''}<span class="pill">${p.visibility === 'public' ? 'Nyilvános' : 'Meghívásos'}</span>${p.coverImage ? '' : '<span class="cover-emoji">🎉</span>'}</div>
+    <div class="party-cover" style="${partyGradientStyle(p)}">${p.coverImage ? `<img class="party-cover-image" src="${esc(p.coverImage)}" alt="${esc(p.title)} borítóképe" loading="lazy">` : ''}<span class="pill">${p.visibility === 'public' ? 'Nyilvános' : 'Meghívásos'}</span>${p.coverImage ? '' : '<span class="cover-emoji">🎉</span>'}</div>
     <div class="party-card-body"><h3>${userContentMarkup(p.title)}</h3><div class="party-meta"><span><i class="fa-solid fa-clock"></i> ${dateLabel(p.date)}</span><span><i class="fa-solid fa-location-dot"></i> ${userContentMarkup(p.location)}</span></div>
       <div class="party-bottom"><div class="mini-stack">${going
         .slice(0, 4)
@@ -593,6 +597,15 @@ function card(p) {
         .join('')}</div><small>${going.length} / ${p.maxGuests} fő</small></div>
     </div>
   </article>`;
+}
+function partyGradientStyle(p) {
+  const start = /^#[0-9a-fA-F]{6}$/.test(p?.cardGradientStart || '')
+    ? p.cardGradientStart
+    : '#654de6';
+  const end = /^#[0-9a-fA-F]{6}$/.test(p?.cardGradientEnd || '')
+    ? p.cardGradientEnd
+    : '#9767dd';
+  return `--party-gradient-start:${start};--party-gradient-end:${end}`;
 }
 // A kezdőoldal tartalmát az aktuális bulikból és értesítésekből állítja össze.
 function homePage() {
@@ -1185,7 +1198,7 @@ function profilePage() {
         .join('')
     : '<p class="muted custom-theme-empty">Még nincs saját témád. A színbeállításoknál a Mentés gombbal adhatsz hozzá egyet.</p>'}</div></details>`;
   return `${heading('RÓLAD SZÓL', 'Profilom', 'Állítsd be a profilodat.')}<section class="surface-card"><form id="profile-form"><div class="profile-heading-row"><div id="profile-avatar-preview">${avatar}</div>${profileAgeMarkup(allapot.user)}</div><label class="field file-upload-field">Profilkép feltöltése<span class="file-upload-control"><i class="fa-regular fa-image" aria-hidden="true"></i><span class="file-upload-copy"><strong>Válassz egy képet</strong><small class="file-upload-name">JPG, PNG vagy WebP · legfeljebb 5 MB</small></span><i class="fa-solid fa-arrow-up-from-bracket file-upload-arrow" aria-hidden="true"></i></span><input id="profile-avatar-upload" class="file-upload-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Profilkép feltöltése"></label><label class="field">Vagy profilkép URL-je<input name="avatar" type="url" maxlength="2048" value="${esc(allapot.user.avatar || '')}" placeholder="https://pelda.hu/profilkep.jpg"><small>URL megadása esetén a Mentés gombbal módosíthatod a képet.</small></label><label class="field">Becenév<input name="nickname" value="${esc(allapot.user.nickname)}" required></label><label class="field">Bemutatkozás<textarea name="bio">${esc(allapot.user.bio || '')}</textarea></label><label class="setting-row"><strong>Sötét megjelenés</strong><input class="setting-switch" type="checkbox" name="theme" aria-label="Sötét megjelenés" ${allapot.user.settings?.theme === 'dark' ? 'checked' : ''}></label><fieldset class="theme-color-settings"><legend>Téma színei</legend><p class="muted">Válassz egy alap palettát, vagy állítsd be külön az öt színt.</p>${presetButtons}<div class="theme-color-row"><div class="theme-color-pickers"><label>Gombok színe<input type="color" name="primaryColor" value="${colors.primary}" aria-label="Gombok színe"></label><label>Kijelölő szín (körvonal)<input type="color" name="accentColor" value="${colors.accent}" aria-label="Kijelölő szín (körvonal)"></label><label>Háttérszín<input type="color" name="backgroundColor" value="${colors.background}" aria-label="Háttérszín"></label><label>Menük színe<input type="color" name="selectionColor" value="${colors.selection}" aria-label="Menük színe"></label><label>Mezők színe<input type="color" name="fieldColor" value="${colors.field}" aria-label="Mezők színe"></label></div><button type="button" class="button button-dark custom-theme-save" data-action="save-current-theme" ${savedThemes.length >= 2 ? 'disabled' : ''}>Mentés a saját témák közé</button></div>
-    </fieldset><div class="setting-row"><strong>Nyelv</strong><select name="language" aria-label="Felület nyelve"><option value="hu" ${allapot.user.settings?.language === 'hu' || !allapot.user.settings?.language ? 'selected' : ''}>Magyar</option><option value="en" ${allapot.user.settings?.language === 'en' ? 'selected' : ''}>English</option><option value="de" ${allapot.user.settings?.language === 'de' ? 'selected' : ''}>Deutsch</option></select></div><label class="setting-row"><strong>Értesítések</strong><input class="setting-switch" type="checkbox" name="notifications" aria-label="Értesítések" ${allapot.user.settings?.notifications !== false ? 'checked' : ''}></label><button class="button button-dark" type="submit">Mentés</button><button class="button button-outline" type="button" data-action="logout">Kijelentkezés</button></form></section>`;
+    </fieldset><div class="setting-row"><strong>Chat megnyitó billentyűje</strong><div class="chat-hotkey-setting"><input type="hidden" name="chatHotkey" value="${esc(allapot.user.settings?.chatHotkey || 'Tab')}"><button type="button" class="button button-outline button-small" data-action="capture-chat-hotkey">${esc(allapot.user.settings?.chatHotkey || 'Tab')}</button><small>A buli oldalán ezzel nyithatod meg és zárhatod be a chatet.</small></div></div><div class="setting-row"><strong>Nyelv</strong><select name="language" aria-label="Felület nyelve"><option value="hu" ${allapot.user.settings?.language === 'hu' || !allapot.user.settings?.language ? 'selected' : ''}>Magyar</option><option value="en" ${allapot.user.settings?.language === 'en' ? 'selected' : ''}>English</option><option value="de" ${allapot.user.settings?.language === 'de' ? 'selected' : ''}>Deutsch</option></select></div><label class="setting-row"><strong>Értesítések</strong><input class="setting-switch" type="checkbox" name="notifications" aria-label="Értesítések" ${allapot.user.settings?.notifications !== false ? 'checked' : ''}></label><button class="button button-dark" type="submit">Mentés</button><button class="button button-outline" type="button" data-action="logout">Kijelentkezés</button></form></section>`;
 }
 // Teljes méretben nyitja meg a profilképet vagy a feltöltött képet.
 function openImageViewer(imageUrl) {
@@ -1230,21 +1243,50 @@ async function refreshPartyChat(partyId, scrollToBottom = false, showError = fal
     const query = targetMessageId ? `?messageId=${encodeURIComponent(targetMessageId)}` : '';
     const { messages } = await api(`/parties/${encodeURIComponent(partyId)}/chat/messages${query}`);
     if (allapot.view !== 'party-detail' || allapot.activeParty?._id !== partyId) return;
-    container.innerHTML =
-      messages
-        .map((message) => {
-          const own = (message.sender?._id || message.sender)?.toString() === allapot.user.id;
-          return `<article id="party-chat-message-${esc(message._id)}" class="chat-message ${own ? 'own' : ''}">${avatarMarkup(message.sender || { nickname: '?' }, 'chat-avatar')}<div class="chat-message-body"><div class="chat-message-meta"><strong>${esc(message.sender?.nickname || 'Résztvevő')}</strong><time datetime="${esc(message.createdAt)}">${chatTime(message.createdAt)}</time></div><p>${chatMessageMarkup(message)}</p></div></article>`;
-        })
-        .join('') || '<p class="chat-empty">Még nincs üzenet. Kezdd el a beszélgetést!</p>';
-    if (targetMessageId) {
-      const target = $(`#party-chat-message-${CSS.escape(targetMessageId)}`, container);
-      if (target) {
-        target.classList.add('chat-message-highlight');
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-      if (allapot.pendingChatMessageId === targetMessageId) allapot.pendingChatMessageId = null;
-    } else if (wasAtBottom) container.scrollTop = container.scrollHeight;
+    const messageIds = messages.map((message) => String(message._id));
+    const firstSnapshot = partyChatTrackedPartyId !== partyId || !partyChatSnapshotReady;
+    const messagesChanged =
+      firstSnapshot ||
+      messageIds.length !== partyChatKnownMessageIds.size ||
+      messageIds.some((id) => !partyChatKnownMessageIds.has(id));
+    const hasNewIncoming =
+      !firstSnapshot &&
+      !targetMessageId &&
+      messages.some((message) => {
+        const id = String(message._id);
+        const senderId = (message.sender?._id || message.sender)?.toString();
+        return !partyChatKnownMessageIds.has(id) && senderId !== allapot.user.id;
+      });
+    const chatToggle = $('.party-chat-toggle');
+    const drawerIsOpen = $('.party-chat-drawer-shell')?.classList.contains('is-open');
+    if (hasNewIncoming && !drawerIsOpen && chatToggle) {
+      partyChatHasUnread = true;
+      chatToggle.classList.add('has-new-message');
+      chatToggle.setAttribute('aria-label', 'Új chatüzenet érkezett – chat megnyitása');
+    }
+    if (messagesChanged || targetMessageId) {
+      container.innerHTML =
+        messages
+          .map((message) => {
+            const own = (message.sender?._id || message.sender)?.toString() === allapot.user.id;
+            return `<article id="party-chat-message-${esc(message._id)}" class="chat-message ${own ? 'own' : ''}">${avatarMarkup(message.sender || { nickname: '?' }, 'chat-avatar')}<div class="chat-message-body"><div class="chat-message-meta"><strong>${esc(message.sender?.nickname || 'Résztvevő')}</strong><time datetime="${esc(message.createdAt)}">${chatTime(message.createdAt)}</time></div><p>${chatMessageMarkup(message)}</p></div></article>`;
+          })
+          .join('') || '<p class="chat-empty">Még nincs üzenet. Kezdd el a beszélgetést!</p>';
+      if (targetMessageId) {
+        const target = $(`#party-chat-message-${CSS.escape(targetMessageId)}`, container);
+        if (target) {
+          target.classList.add('chat-message-highlight');
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        if (allapot.pendingChatMessageId === targetMessageId)
+          allapot.pendingChatMessageId = null;
+      } else if (wasAtBottom) container.scrollTop = container.scrollHeight;
+    }
+    if (!targetMessageId) {
+      partyChatTrackedPartyId = partyId;
+      partyChatKnownMessageIds = new Set(messageIds);
+      partyChatSnapshotReady = true;
+    }
   } catch (error) {
     if (showError) toast(error.message, true);
   } finally {
@@ -1259,6 +1301,8 @@ function partyModal(p = null) {
   const value = p || {
     title: '',
     coverImage: '',
+    cardGradientStart: '#654de6',
+    cardGradientEnd: '#9767dd',
     date: '',
     location: '',
     maxGuests: 20,
@@ -1277,6 +1321,7 @@ function partyModal(p = null) {
     <div class="form-grid">
       <label class="field span-two">A buli neve<input name="title" value="${esc(value.title)}" maxlength="90" required></label>
       <label class="field span-two">Borítókép URL-je<input name="coverImage" id="party-cover-url" type="text" inputmode="url" maxlength="2048" value="${esc(value.coverImage || '')}" placeholder="https://pelda.hu/kep.jpg"><small>Vagy válassz egy JPG, PNG, GIF vagy WebP képet (max. 5 MB).</small></label>
+      <fieldset class="party-gradient-settings span-two"><legend>A buli kártyájának színei</legend><p class="muted">A részletek fejlécén és a kártyán is megjelenő színátmenet.</p><div class="party-gradient-pickers"><label>Első szín<input type="color" name="cardGradientStart" value="${esc(value.cardGradientStart || '#654de6')}"></label><label>Második szín<input type="color" name="cardGradientEnd" value="${esc(value.cardGradientEnd || '#9767dd')}"></label></div><div class="party-gradient-preview" data-party-gradient-preview style="${partyGradientStyle(value)}" aria-label="Színátmenet előnézete"></div></fieldset>
       <label class="field span-two">Kép feltöltése<input id="party-cover-upload" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label>
       <div id="party-cover-preview" class="party-cover-preview span-two ${value.coverImage ? '' : 'hidden'}">${value.coverImage ? `<img src="${esc(value.coverImage)}" alt="Borítókép előnézete">` : ''}</div>
       <label class="field">Dátum és idő<input name="date" type="datetime-local" value="${edit ? dateValue(value.date) : ''}" min="${dateValue(new Date(Date.now() + 3600000))}" required></label>
@@ -1292,6 +1337,15 @@ function partyModal(p = null) {
     <div class="modal-actions"><button class="button button-outline" type="button" data-action="close-modal">Mégse</button><button class="button button-dark" type="submit">${edit ? 'Változások mentése' : 'Buli létrehozása'} →</button></div>
   </form>${edit ? `<form id="delete-party-form" class="danger-zone" data-party-id="${p._id}" data-party-title="${esc(p.title)}"><h3>Buli törlése</h3><p>A művelet végleges. A megerősítéshez írd be pontosan a buli nevét: <strong>${esc(p.title)}</strong></p><label class="field">A buli neve<input name="confirmation" autocomplete="off" required></label><button class="button button-outline danger-button" type="submit">Buli végleges törlése</button></form>` : ''}`
   );
+  const gradientPreview = $('[data-party-gradient-preview]');
+  $$('input[name^="cardGradient"]', $('#party-form')).forEach((input) => {
+    input.addEventListener('input', () =>
+      gradientPreview?.style.setProperty(
+        `--party-gradient-${input.name === 'cardGradientStart' ? 'start' : 'end'}`,
+        input.value
+      )
+    );
+  });
   if (publicParty) initPartyLocationMap(p);
 }
 // A buli részleteit, résztvevőit, tételeit, képeit és chatjét rajzolja ki.
@@ -1454,11 +1508,58 @@ async function render() {
                 ? notificationsPage()
                 : allapot.view === 'profile'
                   ? profilePage()
-                  : allapot.view === 'friend-profile'
-                    ? viewedProfilePage()
-                    : renderParty(allapot.activeParty);
+                  : renderParty(allapot.activeParty);
 
   $('#page-content').innerHTML = content;
+  const partyDetailHeader = $('.party-detail-head');
+  if (partyDetailHeader && allapot.activeParty)
+    partyDetailHeader.setAttribute('style', partyGradientStyle(allapot.activeParty));
+  if (allapot.view === 'party-detail') {
+    if (partyChatTrackedPartyId !== allapot.activeParty?._id) partyChatHasUnread = false;
+    const partyChat = $('.party-chat');
+    if (partyChat) {
+      const shell = document.createElement('div');
+      const toggle = document.createElement('button');
+      shell.className = 'party-chat-drawer-shell';
+      shell.style.setProperty('--party-chat-width', 'min(420px, calc(100vw - 54px))');
+      partyChat.classList.add('party-chat-drawer');
+      partyChat.id = 'party-chat-drawer';
+      partyChat.setAttribute('aria-label', 'Buli chat');
+      partyChat.setAttribute('aria-hidden', 'true');
+      partyChat.inert = true;
+      toggle.className = 'party-chat-toggle';
+      toggle.type = 'button';
+      toggle.textContent = '‹';
+      toggle.setAttribute('aria-label', 'Chat megnyitása');
+      toggle.setAttribute('aria-controls', partyChat.id);
+      toggle.setAttribute('aria-expanded', 'false');
+      if (partyChatHasUnread) {
+        toggle.classList.add('has-new-message');
+        toggle.setAttribute('aria-label', 'Új chatüzenet érkezett – chat megnyitása');
+      }
+      toggle.addEventListener('click', () => {
+        const isOpen = shell.classList.toggle('is-open');
+        partyChat.inert = !isOpen;
+        partyChat.setAttribute('aria-hidden', String(!isOpen));
+        if (isOpen) {
+          partyChatHasUnread = false;
+          toggle.classList.remove('has-new-message');
+        }
+        toggle.textContent = isOpen ? '›' : '‹';
+        toggle.setAttribute('aria-label', isOpen ? 'Chat bezárása' : 'Chat megnyitása');
+        toggle.setAttribute('aria-expanded', String(isOpen));
+        if (!isOpen && partyChat.contains(document.activeElement)) toggle.focus();
+      });
+      shell.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && shell.classList.contains('is-open')) {
+          toggle.click();
+          toggle.focus();
+        }
+      });
+      shell.append(partyChat, toggle);
+      $('#page-content').append(shell);
+    }
+  }
   if (allapot.view === 'profile') {
     const form = $('#profile-form');
     if (form) form.dataset.themeMode = allapot.user.settings?.theme || 'light';
@@ -1471,7 +1572,7 @@ async function render() {
     const partyId = allapot.activeParty._id;
     await refreshPartyChat(partyId, true, true);
     if (allapot.view === 'party-detail' && allapot.activeParty?._id === partyId)
-      partyChatTimer = setInterval(() => refreshPartyChat(partyId), 5000);
+      partyChatTimer = setInterval(() => refreshPartyChat(partyId), 2000);
   }
   if (allapot.view === 'party-detail' && allapot.activeParty?._id && $('#party-music-content')) {
     const partyId = allapot.activeParty._id;
@@ -1551,6 +1652,12 @@ document.addEventListener('click', async (event) => {
   const button = event.target.closest('[data-action]');
   if (!button) return;
   const action = button.dataset.action;
+  if (action === 'capture-chat-hotkey') {
+    const setting = button.closest('.chat-hotkey-setting');
+    button.classList.add('is-capturing');
+    button.textContent = 'Nyomj le egy billentyűt…';
+    return;
+  }
   try {
     if (
       action === 'save-current-theme' ||
@@ -1748,7 +1855,6 @@ document.addEventListener('click', async (event) => {
       button.classList.toggle('active', enabled);
       button.setAttribute('aria-pressed', String(enabled));
       button.querySelector('span').textContent = `Shuffle ${enabled ? 'be' : 'ki'}`;
-      return;
     }
     if (action === 'delete-music-playlist' && window.confirm('Biztosan törlöd ezt a műsorlistát?')) {
       await api(`/music/playlists/${encodeURIComponent(button.dataset.playlist)}`, {
@@ -2010,6 +2116,47 @@ document.addEventListener('click', async (event) => {
 });
 // Billentyűparancsok: például az Escape bezárja a képnagyítót.
 document.addEventListener('keydown', (event) => {
+  const captureButton = $('.chat-hotkey-setting .is-capturing');
+  if (captureButton) {
+    const setting = captureButton.closest('.chat-hotkey-setting');
+    const input = $('input[name="chatHotkey"]', setting);
+    if (event.key === 'Escape') {
+      captureButton.textContent = input.value || 'Tab';
+      captureButton.classList.remove('is-capturing');
+      event.preventDefault();
+      return;
+    }
+    if (event.ctrlKey || event.altKey || event.metaKey || event.key === 'Shift') return;
+    if (
+      event.key.length === 1 ||
+      event.key === 'Tab' ||
+      /^F(?:[1-9]|1[0-2])$/.test(event.key) ||
+      /^Arrow(Up|Down|Left|Right)$/.test(event.key)
+    ) {
+      event.preventDefault();
+      input.value = event.key === ' ' ? 'Space' : event.key;
+      captureButton.textContent = event.key === ' ' ? 'Space' : event.key;
+      captureButton.classList.remove('is-capturing');
+    }
+    return;
+  }
+  const drawer = $('#party-chat-drawer');
+  const drawerToggle = $('.party-chat-toggle');
+  const hotkey = allapot.user?.settings?.chatHotkey || 'Tab';
+  const pressedKey = event.key === ' ' ? 'Space' : event.key;
+  if (
+    allapot.view === 'party-detail' &&
+    drawer &&
+    drawerToggle &&
+    pressedKey === hotkey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey
+  ) {
+    event.preventDefault();
+    drawerToggle.click();
+    return;
+  }
   if (event.key === 'Escape' && $('#modal-root .image-viewer-backdrop'))
     $('#modal-root').innerHTML = '';
   if (
@@ -2237,7 +2384,7 @@ document.addEventListener('submit', async (event) => {
     if (form.id === 'party-chat-form') {
       event.preventDefault();
       const text = new FormData(form).get('text').trim();
-      if (!text) return;
+           if (!text) return;
       const mentionedUserIds = JSON.parse(form.dataset.mentionedUserIds || '[]');
       await api(`/parties/${encodeURIComponent(form.dataset.partyId)}/chat/messages`, {
         method: 'POST',
@@ -2265,6 +2412,7 @@ document.addEventListener('submit', async (event) => {
             theme: form.dataset.themeMode || (form.elements.theme.checked ? 'dark' : 'light'),
             language: d.language,
             notifications: form.elements.notifications.checked,
+            chatHotkey: d.chatHotkey || 'Tab',
             colors: {
               primary: d.primaryColor,
               accent: d.accentColor,

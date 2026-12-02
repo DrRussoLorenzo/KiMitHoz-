@@ -213,6 +213,21 @@ router.patch('/me', async (keres, valasz, folytatas) => {
         keres.user.settings.language = keres.body.settings.language;
       if (typeof keres.body.settings.notifications === 'boolean')
         keres.user.settings.notifications = keres.body.settings.notifications;
+      if (keres.body.settings.chatHotkey !== undefined) {
+        const chatHotkey = keres.body.settings.chatHotkey;
+        const namedKeys = ['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+        if (
+          typeof chatHotkey !== 'string' ||
+          chatHotkey.length > 32 ||
+          !(
+            namedKeys.includes(chatHotkey) ||
+            /^[\x20-\x7e]$/.test(chatHotkey) ||
+            /^F(?:[1-9]|1[0-2])$/.test(chatHotkey)
+          )
+        )
+          return valasz.status(400).json({ message: 'A chat gyorsbillentyűje nem érvényes.' });
+        keres.user.settings.chatHotkey = chatHotkey;
+      }
       if (
         keres.body.settings.colors &&
         typeof keres.body.settings.colors === 'object' &&

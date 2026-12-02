@@ -88,6 +88,7 @@ const coverUpload = multer({
 /** Ellenőrzi a borítókép URL-jének formátumát és a helyi feltöltési útvonalat. */
 const validCoverImage = (value) => {
   if (typeof value !== 'string' || value.length > 2048) return false;
+  if (!value) return true;
   if (/^\/uploads\/[a-f0-9]{32}\.(?:jpg|png|gif|webp)$/i.test(value)) return true;
   try {
     return ['http:', 'https:'].includes(new URL(value).protocol);
@@ -95,6 +96,8 @@ const validCoverImage = (value) => {
     return false;
   }
 };
+const validPartyGradientColor = (value) =>
+  typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
 
 /** Feltölti az új eseményborítót, és visszaadja a szolgáltatói URL-t. */
 router.post('/cover-image', coverUpload.single('image'), (req, res) => {
@@ -535,6 +538,8 @@ router.post('/', async (req, res, next) => {
     const {
       title,
       coverImage = '',
+      cardGradientStart = '#654de6',
+      cardGradientEnd = '#9767dd',
       description = '',
       date,
       location,
@@ -558,6 +563,8 @@ router.post('/', async (req, res, next) => {
       return res
         .status(400)
         .json({ message: 'Adj meg érvényes http(s) kép URL-t vagy tölts fel képet.' });
+    if (!validPartyGradientColor(cardGradientStart) || !validPartyGradientColor(cardGradientEnd))
+      return res.status(400).json({ message: 'A kártya színei érvényes hexadecimális színek legyenek.' });
     if (Number.isNaN(new Date(date).getTime()) || new Date(date) <= new Date())
       return res.status(400).json({ message: 'A buli időpontja a jövőben legyen.' });
     const normalizedCoordinates = validateCoordinates(coordinates);
@@ -568,6 +575,8 @@ router.post('/', async (req, res, next) => {
     const party = await Party.create({
       title,
       coverImage,
+      cardGradientStart,
+      cardGradientEnd,
       description,
       date,
       location,
@@ -642,6 +651,8 @@ router.patch('/:id', async (req, res, next) => {
     const {
       title,
       coverImage,
+      cardGradientStart,
+      cardGradientEnd,
       description,
       date,
       location,
@@ -662,6 +673,16 @@ router.patch('/:id', async (req, res, next) => {
           .status(400)
           .json({ message: 'Adj meg érvényes http(s) kép URL-t vagy tölts fel képet.' });
       party.coverImage = coverImage;
+    }
+    if (cardGradientStart !== undefined) {
+      if (!validPartyGradientColor(cardGradientStart))
+        return res.status(400).json({ message: 'A kártya első színe érvénytelen.' });
+      party.cardGradientStart = cardGradientStart;
+    }
+    if (cardGradientEnd !== undefined) {
+      if (!validPartyGradientColor(cardGradientEnd))
+        return res.status(400).json({ message: 'A kártya második színe érvénytelen.' });
+      party.cardGradientEnd = cardGradientEnd;
     }
     if (description !== undefined) {
       if (typeof description !== 'string' || description.length > 1200)
