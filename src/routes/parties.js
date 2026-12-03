@@ -129,6 +129,27 @@ const meetsMinimumAge = (user, party) =>
 /** Egységes, felhasználónak szánt szöveget készít a korhatár elutasításához. */
 const ageRequirementMessage = (party) =>
   `Ehhez a bulihoz legalább ${party.minAge || 16} évesnek kell lenned.`;
+const availableSeatFilter = () => ({
+  $expr: {
+    $lt: [
+      {
+        $add: [
+          {
+            $size: {
+              $filter: {
+                input: { $ifNull: ['$members', []] },
+                as: 'member',
+                cond: { $eq: ['$$member.status', 'going'] },
+              },
+            },
+          },
+          { $ifNull: ['$reservedTickets', 0] },
+        ],
+      },
+      '$maxGuests',
+    ],
+  },
+});
 
 const validMusicId = (value) => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
 const validMusicTrack = (body) => {
@@ -734,10 +755,11 @@ router.patch('/:id', async (req, res, next) => {
     if (maxGuests !== undefined) {
       const count = Number(maxGuests);
       const attending = party.members.filter((member) => member.status === 'going').length;
-      if (!Number.isInteger(count) || count < 2 || count > 1000 || count < attending)
+      const minimumCapacity = attending + (Number(party.reservedTickets) || 0);
+      if (!Number.isInteger(count) || count < 2 || count > 1000 || count < minimumCapacity)
         return res
           .status(400)
-          .json({ message: `A létszámkorlát legalább ${Math.max(2, attending)} fő legyen.` });
+          .json({ message: `A létszámkorlát legalább ${Math.max(2, minimumCapacity)} fő legyen.` });
       party.maxGuests = count;
     }
     if (minAge !== undefined) {
@@ -800,19 +822,31 @@ router.post('/:id/join', async (req, res, next) => {
     const party = await Party.findById(req.params.id);
     if (!party || party.visibility !== 'public')
       return res.status(404).json({ message: 'A nyilvános buli nem található.' });
+    if (party.ticketPrice > 0)
+      return res.status(402).json({ message: 'Ehhez a nyilvános bulihoz jegyvásárlás szükséges.' });
     if (!meetsMinimumAge(req.user, party))
       return res.status(403).json({ message: ageRequirementMessage(party) });
     if (
       party.members.some((member) => member.user.equals(req.user._id) && member.status === 'going')
     )
       return res.status(409).json({ message: 'Már csatlakoztál ehhez a bulihoz.' });
-    if (party.members.filter((member) => member.status === 'going').length >= party.maxGuests)
-      return res.status(409).json({ message: 'A buli elérte a maximális létszámot.' });
     const existing = party.members.find((member) => member.user.equals(req.user._id));
-    if (existing) existing.status = 'going';
-    else party.members.push({ user: req.user._id, status: 'going' });
-    await party.save();
-    res.json({ party: await populateParty(Party.findById(party._id)) });
+    const updatedParty = await Party.findOneAndUpdate(
+      {
+        _id: party._id,
+        ...availableSeatFilter(),
+        ...(existing
+          ? { members: { $elemMatch: { user: req.user._id, status: { $ne: 'going' } } } }
+          : { $nor: [{ members: { $elemMatch: { user: req.user._id } } }] }),
+      },
+      existing
+        ? { $set: { 'members.$.status': 'going' } }
+        : { $push: { members: { user: req.user._id, status: 'going' } } },
+      { new: true }
+    );
+    if (!updatedParty)
+      return res.status(409).json({ message: 'A buli betelt, vagy már csatlakoztál hozzá.' });
+    res.json({ party: await populateParty(Party.findById(updatedParty._id)) });
   } catch (error) {
     next(error);
   }
@@ -956,13 +990,24 @@ router.post('/:id/respond', async (req, res, next) => {
       return res.status(404).json({ message: 'A meghívó nem található.' });
     if (!['going', 'declined'].includes(req.body.status))
       return res.status(400).json({ message: 'Érvénytelen válasz.' });
+    if (req.body.status === 'going' && party.visibility === 'public' && party.ticketPrice > 0)
+      return res.status(402).json({ message: 'Ehhez a nyilvános bulihoz jegyvásárlás szükséges.' });
     if (req.body.status === 'going' && !meetsMinimumAge(req.user, party))
       return res.status(403).json({ message: ageRequirementMessage(party) });
-    if (
-      req.body.status === 'going' &&
-      party.members.filter((member) => member.status === 'going').length >= party.maxGuests
-    )
-      return res.status(409).json({ message: 'A buli elérte a maximális létszámot.' });
+    if (req.body.status === 'going') {
+      const updatedParty = await Party.findOneAndUpdate(
+        {
+          _id: party._id,
+          members: { $elemMatch: { user: req.user._id, status: 'invited' } },
+          ...availableSeatFilter(),
+        },
+        { $set: { 'members.$.status': 'going' } },
+        { new: true }
+      );
+      if (!updatedParty)
+        return res.status(409).json({ message: 'A buli elérte a maximális létszámot.' });
+      return res.json({ party: await populateParty(Party.findById(updatedParty._id)) });
+    }
     membership.status = req.body.status;
     await party.save();
     res.json({ party: await populateParty(Party.findById(party._id)) });
@@ -1022,7 +1067,11 @@ router.post('/:id/items', async (req, res, next) => {
       memberOf(party, req.user._id).status !== 'going'
     )
       return res.status(403).json({ message: 'Csak résztvevő adhat hozzá tételt.' });
-    const { name, quantity = '1', category = 'egyéb' } = req.body;
+    const {
+      name,
+      quantity = '1',
+      category = 'egyéb',
+    } = req.body;
     const parsedQuantity = Number(quantity);
     const price = Number(req.body.price ?? 0);
     const icon =

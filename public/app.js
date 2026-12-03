@@ -13,6 +13,12 @@ const allapot = {
   musicPlaylists: [],
   sharedMusicPlaylists: [],
   selectedMusicPlaylistId: null,
+  productQuery: '',
+  productResults: [],
+  productWatches: [],
+  productStatus: null,
+  productSearchMessage: '',
+  productSearchLoading: false,
   musicSearchResults: [],
   playingTrack: null,
   musicShuffle: {},
@@ -151,6 +157,7 @@ let partyChatSnapshotReady = false;
 let partyChatKnownMessageIds = new Set();
 let partyChatHasUnread = false;
 let presenceTimer;
+let notificationTimer;
 let youtubeApiPromise;
 let youtubePlayerInstance;
 let youtubePlayerGeneration = 0;
@@ -199,7 +206,9 @@ function toast(message, error = false) {
 }
 function logout(message = true) {
   clearInterval(presenceTimer);
+  clearInterval(notificationTimer);
   presenceTimer = null;
+  notificationTimer = null;
   allapot.token = null;
   allapot.user = null;
   localStorage.removeItem('KiMitHoz-token');
@@ -428,6 +437,22 @@ function startPresenceHeartbeat() {
   clearInterval(presenceTimer);
   sendPresenceHeartbeat();
   presenceTimer = setInterval(sendPresenceHeartbeat, 30 * 1000);
+  clearInterval(notificationTimer);
+  const refreshNotifications = async () => {
+    if (!allapot.token) return;
+    try {
+      const notes = await api('/notifications');
+      allapot.notifications = notes.notifications;
+      $('#notification-count').textContent = notes.unread;
+      $('#notification-count').classList.toggle('hidden', !notes.unread);
+      $('#notification-dot').classList.toggle('hidden', !notes.unread);
+      if (allapot.view === 'notifications') $('#page-content').innerHTML = notificationsPage();
+    } catch (_error) {
+      // A következő ciklus újrapróbálja; az értesítéspoll nem akadályozhatja a használatot.
+    }
+  };
+  refreshNotifications();
+  notificationTimer = setInterval(refreshNotifications, 60 * 1000);
 }
 // A belépés/regisztráció fülek között vált, és beállítja a szükséges űrlapmezőket.
 function setAuthMode(mode) {
@@ -584,6 +609,60 @@ function heading(k, t, d, a = '') {
 }
 function empty(icon, title, text, button = '') {
   return `<div class="empty-state"><div class="empty-icon">${icon}</div><h3>${title}</h3><p>${text}</p>${button}</div>`;
+}
+function productFinderWidget(partyId, canAddToList = false) {
+  const money = (amount) => `${new Intl.NumberFormat(localeOf()).format(Math.round(amount))} Ft`;
+  const when = (value) => value
+    ? new Intl.DateTimeFormat(localeOf(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+    : 'nincs friss adat';
+  const sourceNotice = allapot.productStatus?.sourceError
+    ? `<div class="product-source-notice"><strong>Az adatforrás beállítása hibás.</strong><p>${esc(allapot.productStatus.sourceError)}</p></div>`
+    : !allapot.productStatus?.sourceConfigured
+    ? '<div class="product-source-notice"><strong>A külső adatforrás még nincs összekapcsolva.</strong><p>A rendszer nem használ kitalált árakat és nem olvas nem dokumentált webes végpontokat. Amint hivatalos, géppel olvasható GVH- vagy áruházi feed van beállítva, az új adatok automatikusan bekerülnek.</p><a href="https://arfigyelo.gvh.hu/" target="_blank" rel="noopener noreferrer">GVH Árfigyelő megnyitása ↗</a></div>'
+    : `<div class="product-source-note">A termékadatokat először a mentett katalógusból keressük. ${allapot.productStatus.totalProducts || 0} ellenőrzött ajánlat · <a href="https://arfigyelo.gvh.hu/" target="_blank" rel="noopener noreferrer">GVH Árfigyelő ↗</a></div>`;
+  const results = allapot.productResults.map((product) => {
+    const image = product.offers.find((offer) => offer.imageUrl)?.imageUrl;
+    const offers = product.offers.map((offer) => `<li class="product-offer-row ${offer.isCheapest ? 'is-best' : ''}"><div class="product-offer-store"><span class="store-mark">${esc(offer.storeName.slice(0, 1))}</span><span><strong>${esc(offer.storeName)}</strong><small>${esc([offer.brand, offer.packageSize].filter(Boolean).join(' · ') || offer.name)} · ${offer.source === 'gvh' ? 'GVH Árfigyelő' : 'áruházi feed'} · ${when(offer.lastUpdatedAt)}</small></span></div><div class="product-offer-price"><strong>${money(offer.price)}</strong>${offer.promoPrice != null && offer.promoPrice < offer.regularPrice ? `<small class="product-old-price">${money(offer.regularPrice)}</small>` : ''}<button type="button" class="button button-outline button-small" data-action="open-price-watch" data-party="${esc(partyId)}" data-product="${esc(offer.id)}" data-name="${esc(offer.name)}" data-price="${offer.price}">Árfigyelő</button></div></li>`).join('');
+    return `<article class="product-result-card"><div class="product-result-heading">${image ? `<img src="${esc(image)}" alt="${esc(product.name)}" loading="lazy">` : '<span class="product-image-placeholder"><i class="fa-solid fa-basket-shopping" aria-hidden="true"></i></span>'}<div><h2>${esc(product.name)}</h2><p>${esc([product.brand, product.packageSize].filter(Boolean).join(' · ') || 'Termékárak üzletenként')}</p><small>Legutóbb frissítve: ${when(product.lastUpdatedAt)}</small></div><strong class="product-from-price">${money(product.priceFrom)}<small> legalacsonyabb ár</small></strong></div><ul class="product-offer-list">${offers}</ul>${canAddToList ? `<button type="button" class="button button-lime button-small product-add-to-list" data-action="add-product-to-list" data-party="${esc(partyId)}" data-name="${esc(product.name)}">＋ Hozzáadás a Ki mit hoz? listához</button>` : ''}</article>`;
+  }).join('');
+  const watches = allapot.productWatches.map((watch) => `<article class="product-watch-row">${watch.imageUrl ? `<img src="${esc(watch.imageUrl)}" alt="" loading="lazy">` : '<span class="product-image-placeholder"><i class="fa-solid fa-bell" aria-hidden="true"></i></span>'}<div><strong>${esc(watch.name)}</strong><small>${esc(watch.storeName)} · célár: ${money(watch.targetPrice)} · most: ${money(watch.currentPrice)}</small></div><span class="watch-state ${watch.targetReached ? 'is-reached' : ''}">${watch.targetReached ? 'Célár elérve' : 'Figyelés aktív'}</span><button type="button" class="button button-outline button-small" data-action="remove-price-watch" data-watch="${esc(watch.id)}">Törlés</button></article>`).join('');
+  const storeStatus = (allapot.productStatus?.stores || []).map((store) => `<span class="product-store-chip ${store.status === 'ok' ? 'is-ready' : ''}" title="${esc(store.error || '')}">${esc(store.name)}</span>`).join('');
+  const storeNames = ['Tesco', 'Lidl', 'Penny', 'Aldi', 'Auchan', 'SPAR'];
+  return `<div class="party-product-tools"><div class="product-section-heading"><div><span class="product-section-kicker">TERMÉKÁRAK</span><h2>Árösszehasonlítás</h2><p class="muted">Keress terméket, hasonlítsd össze az üzleteket, vagy állíts be célárat.</p></div><span class="product-watch-count">${allapot.productWatches.length}</span></div>${sourceNotice}<form id="product-search-form" class="product-search-form" data-party-id="${esc(partyId)}"><label class="sr-only" for="product-search-input">Terméknév vagy vonalkód</label><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input id="product-search-input" name="q" type="search" value="${esc(allapot.productQuery)}" maxlength="100" placeholder="Keress például tejre, kávéra vagy vonalkódra…" required><button class="button button-dark" type="submit" ${allapot.productSearchLoading ? 'disabled' : ''}>${allapot.productSearchLoading ? 'Keresés…' : 'Keresés'}</button></form><div class="product-source-footer"><span>Üzletek</span>${storeStatus || storeNames.map((name) => `<span class="product-store-chip">${esc(name)}</span>`).join('')}</div>${allapot.productSearchMessage ? `<p class="product-search-message" role="status">${esc(allapot.productSearchMessage)}</p>` : ''}<div class="product-results">${results || (allapot.productQuery && !allapot.productSearchLoading ? '<p class="product-empty">Ehhez a kereséshez nincs ellenőrzött ár a mentett katalógusban.</p>' : '<p class="product-empty">Keress a bulihoz kapcsolódó termékre, és válaszd hozzá a legjobb ajánlatot.</p>')}</div><div class="product-watchlist"><h3>Saját árfigyelőid</h3>${watches || '<p class="muted">Még nincs beállított árfigyelőd. Keress egy terméket, majd válaszd az Árfigyelő gombot.</p>'}</div></div>`;
+}
+async function searchProducts(query, partyId) {
+  const trimmed = query.trim();
+  if (!trimmed) return;
+  allapot.productQuery = trimmed;
+  allapot.productSearchMessage = '';
+  allapot.productSearchLoading = true;
+  await render();
+  try {
+    const barcode = /^\d{8,32}$/.test(trimmed) ? trimmed : '';
+    const params = new URLSearchParams(barcode ? { barcode } : { q: trimmed });
+    const result = await api(`/prices/search?${params}`);
+    allapot.productResults = result.products || [];
+    allapot.productStatus = {
+      ...(allapot.productStatus || {}),
+      sourceConfigured: result.sourceConfigured,
+      sourceError: result.sourceError || '',
+      stores: result.stores || allapot.productStatus?.stores || [],
+      totalProducts: allapot.productStatus?.totalProducts || 0,
+    };
+    allapot.productSearchMessage = result.stale
+      ? 'Az árak régebbi adatok; ellenőrizd az áruházban a vásárlás előtt.'
+      : result.products?.length
+        ? ''
+        : result.sourceConfigured
+          ? 'Nincs egyező termék a jelenlegi adatforrásokban.'
+          : 'Nincs egyező mentett adat. Új termék csak hivatalos feed beállítása után tölthető be.';
+  } catch (error) {
+    allapot.productResults = [];
+    allapot.productSearchMessage = error.message;
+  } finally {
+    allapot.productSearchLoading = false;
+    await render();
+  }
 }
 // Közös kártya a kezdőlapon, a bulilistában és a felfedezésnél.
 function card(p) {
@@ -1389,7 +1468,7 @@ function renderParty(p) {
     .map((item) => {
       const itemOwnerId = item.user?._id || item.user;
       const canDeleteItem = isHost || itemOwnerId?.toString() === allapot.user.id;
-      return `<div class="contribution-row">${itemIconMarkup(item.icon || '✳')}<div class="person-details"><strong>${userContentMarkup(item.name)} × ${userContentMarkup(item.quantity)}</strong><small>${esc(item.user?.nickname || '')}</small></div><strong class="contribution-price">${formatFt(Number(item.price) || 0)}</strong>${canDeleteItem ? `<button class="button button-outline button-small music-delete" data-action="delete-music-track" data-party="${esc(p._id)}" data-playlist="" data-track="${esc(item._id)}" aria-label="${esc(item.name)} törlése">×</button>` : ''}</div>`;
+      return `<div class="contribution-row">${itemIconMarkup(item.icon || '✳')}<div class="person-details"><strong>${userContentMarkup(item.name)} × ${userContentMarkup(item.quantity)}</strong><small>${esc(item.user?.nickname || '')}</small></div><strong class="contribution-price">${formatFt(Number(item.price) || 0)}</strong>${canDeleteItem ? `<button class="button button-outline button-small music-delete" data-action="delete-item" data-party="${esc(p._id)}" data-item="${esc(item._id)}" aria-label="${esc(item.name)} törlése">×</button>` : ''}</div>`;
     })
     .join('');
   const canInviteFriends = isHost || statusOf(p) === 'going';
@@ -1413,15 +1492,28 @@ function renderParty(p) {
   const inviteFriends = canInviteFriends
     ? `<h2>${isHost ? 'Hívd meg a barátaid' : 'Kérj meghívót a barátaidnak'}</h2>${eligibleFriends.map((friend) => `<div class="person-row"><button type="button" class="person-profile-link" data-profile-user="${esc(friend.id)}" aria-label="${esc(friend.nickname)} profiljának megnyitása">${avatarMarkup(friend)}<span class="person-details"><strong>${esc(friend.nickname)}</strong><small>@${esc(friend.username)}</small></span></button><button class="button button-outline button-small" data-action="invite-friend" data-user="${friend.id}" data-party="${p._id}">${isHost ? 'Meghívás' : 'Meghívás kérése'}</button></div>`).join('') || '<p class="muted">Nincs meghívható ismerősöd.</p>'}`
     : '';
-  const join =
-    p.visibility === 'public' && !isHost && statusOf(p) !== 'going'
-      ? `<button class="button button-dark button-small" data-action="join-public" data-party="${p._id}">Csatlakozom</button>`
-      : '';
+  const publicParty = p.visibility === 'public';
+  const ticketPurchased = statusOf(p) === 'going' && !isHost;
+  const seatsLeft = Math.max(0, p.maxGuests - attending.length - (Number(p.reservedTickets) || 0));
+  const ticketAction = isHost
+    ? '<p class="ticket-status">Te vagy a buli szervezője.</p>'
+    : ticketPurchased
+      ? `<p class="ticket-status"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${p.ticketPrice > 0 ? 'A jegyed megvásárolva, a helyed biztosítva.' : 'Már csatlakoztál ehhez az ingyenes bulihoz.'}</p>`
+      : new Date(p.date) <= new Date()
+        ? '<p class="ticket-status">Az esemény elkezdődött, jegy már nem vásárolható.</p>'
+        : seatsLeft === 0
+          ? '<button class="button button-dark ticket-buy-button" disabled>Betelt</button>'
+          : p.ticketPrice > 0
+            ? `<button class="button button-dark ticket-buy-button" data-action="buy-ticket" data-party="${esc(p._id)}">Jegyvásárlás a Stripe biztonságos felületén <span aria-hidden="true">→</span></button>`
+            : `<button class="button button-dark ticket-buy-button" data-action="join-public" data-party="${esc(p._id)}">Ingyenes csatlakozás <span aria-hidden="true">→</span></button>`;
+  const rightPartyPanel = publicParty
+    ? `<section class="surface-card ticket-purchase-card"><span class="ticket-eyebrow">BELÉPŐ</span><h2>${p.ticketPrice > 0 ? 'Vedd meg a jegyed' : 'Csatlakozz ingyen'}</h2><p class="ticket-price">${p.ticketPrice > 0 ? `${new Intl.NumberFormat(localeOf()).format(p.ticketPrice)} Ft` : 'Ingyenes'}</p><p class="muted">${attending.length} / ${p.maxGuests} hely foglalt${p.ticketPrice > 0 ? ' · a fizetés után automatikusan biztosítjuk a helyed' : ''}</p>${ticketAction}${p.ticketPrice > 0 ? '<small class="ticket-secure-note"><i class="fa-solid fa-lock" aria-hidden="true"></i> A fizetés a Stripe biztonságos oldalán történik.</small>' : ''}</section>`
+    : `<section class="surface-card"><div class="contribution-heading"><h2>Ki mit hoz?</h2><button type="button" class="button button-outline button-small" data-action="toggle-cost-summary" aria-expanded="false">Összegzés</button></div>${costSummary}${isHost || statusOf(p) === 'going' ? '<form id="item-form" class="form-grid"><label class="field span-two">Tétel neve<input name="name" required maxlength="100"></label><label class="field">Ikon<input name="icon" value="🍽️" maxlength="2048" placeholder="Emoji vagy kép URL-je" aria-label="Tétel ikonja: emoji vagy kép URL-je" required><small>Csak egy emoji vagy http(s) kép URL adható meg.</small></label><label class="field">Mennyiség<input name="quantity" type="number" min="1" max="1000" step="1" value="1" required></label><label class="field">Ár (Ft)<input name="price" type="number" min="0" max="1000000" step="1" value="0" required></label><label class="field">Kategória<select name="category"><option value="étel">Étel</option><option value="ital">Ital</option><option value="egyéb">Egyéb</option></select></label><button class="button button-lime button-small span-two">＋ Hozzáadás</button></form>' : ''}${items || '<p class="muted">Még nincs tétel.</p>'}<div class="contribution-total"><span>Tételek összesen</span><strong>${formatFt(totalItemPrice)}</strong></div>${canChatParty ? productFinderWidget(p._id, true) : ''}</section>`;
   return `${heading('A KÖZÖS TERV', 'Buli részletei', 'Minden fontos tudnivaló egy helyen.', '<button class="button button-outline button-small" data-view="parties">← Vissza</button>')}
     ${p.coverImage ? `<div class="party-detail-cover"><img src="${esc(p.coverImage)}" alt="${esc(p.title)} borítóképe"></div>` : ''}
-    <section class="party-detail-head"><div><span class="pill">${p.visibility === 'public' ? 'Nyilvános' : 'Privát buli'}</span><h1>${userContentMarkup(p.title)}</h1><span class="muted">Szervezi: ${esc(p.host?.nickname || '')}</span></div><div>${p.inviteCode ? `<button class="button button-dark button-small" data-action="copy-code" data-code="${p.inviteCode}">Kód: ${p.inviteCode} ⧉</button>` : ''}${join}${canLeave ? `<button class="button button-outline button-small leave-party-button" data-action="leave-party" data-party="${esc(p._id)}">Kilépés a buliból</button>` : ''}${isHost ? '<button class="button button-outline button-small" data-action="edit-party">Szerkesztés</button>' : ''}</div></section>
+    <section class="party-detail-head"><div><span class="pill">${p.visibility === 'public' ? 'Nyilvános' : 'Privát buli'}</span><h1>${userContentMarkup(p.title)}</h1><span class="muted">Szervezi: ${esc(p.host?.nickname || '')}</span></div><div>${p.inviteCode ? `<button class="button button-dark button-small" data-action="copy-code" data-code="${p.inviteCode}">Kód: ${p.inviteCode} ⧉</button>` : ''}${canLeave ? `<button class="button button-outline button-small leave-party-button" data-action="leave-party" data-party="${esc(p._id)}">Kilépés a buliból</button>` : ''}${isHost ? '<button class="button button-outline button-small" data-action="edit-party">Szerkesztés</button>' : ''}</div></section>
     <div class="party-detail-columns"><section class="surface-card"><h2>Az eseményről</h2><div class="detail-line"><i class="fa-solid fa-clock"></i> ${dateLabel(p.date)}</div><div class="detail-line"><i class="fa-solid fa-location-dot"></i> ${userContentMarkup(p.location)}</div><div class="detail-line"><i class="fa-solid fa-user-group"></i> ${attending.length} / ${p.maxGuests} fő · ${p.ticketPrice ? `${p.ticketPrice} Ft` : 'Ingyenes'}</div><div class="detail-line"><i class="fa-solid fa-child"></i> Minimum életkor: ${esc(p.minAge || 16)} év</div><div class="detail-line"><i class="fa-solid fa-file-lines"></i> ${p.description ? userContentMarkup(p.description) : 'Nincs leírás.'}</div><h2>Résztvevők</h2>${attendees}${inviteFriends}</section>
-    <section class="surface-card"><div class="contribution-heading"><h2>Ki mit hoz?</h2><button type="button" class="button button-outline button-small" data-action="toggle-cost-summary" aria-expanded="false">Összegzés</button></div>${costSummary}${isHost || statusOf(p) === 'going' ? '<form id="item-form" class="form-grid"><label class="field span-two">Tétel neve<input name="name" required maxlength="100"></label><label class="field">Ikon<input name="icon" value="🍽️" maxlength="2048" placeholder="Emoji vagy kép URL-je" aria-label="Tétel ikonja: emoji vagy kép URL-je" required><small>Csak egy emoji vagy http(s) kép URL adható meg.</small></label><label class="field">Mennyiség<input name="quantity" type="number" min="1" max="1000" step="1" value="1" required></label><label class="field">Ár (Ft)<input name="price" type="number" min="0" max="1000000" step="1" value="0" required></label><label class="field">Kategória<select name="category"><option value="étel">Étel</option><option value="ital">Ital</option><option value="egyéb">Egyéb</option></select></label><button class="button button-lime button-small span-two">＋ Hozzáadás</button></form>' : ''}${items || '<p class="muted">Még nincs tétel.</p>'}<div class="contribution-total"><span>Tételek összesen</span><strong>${formatFt(totalItemPrice)}</strong></div></section></div>
+    ${rightPartyPanel}</div>
     ${gallerySection}
     ${canChatParty ? `<section class="surface-card party-music"><div id="party-music-content">${partyMusicContent(p)}</div></section>` : ''}
     ${canChatParty ? `<section class="surface-card party-chat"><div class="party-chat-heading"><div><h2>Beszélgetés</h2><p class="muted">A buli résztvevőinek közös chatje</p></div><span class="chat-live-indicator">● Frissül</span></div><div id="party-chat-messages" class="party-chat-messages" role="log" aria-live="polite" aria-label="Buli chat üzenetei"><p class="chat-empty">Üzenetek betöltése…</p></div><form id="party-chat-form" class="party-chat-form" data-party-id="${esc(p._id)}" data-mentioned-user-ids="[]"><div class="chat-composer"><button type="button" class="button button-outline chat-mention-trigger" data-action="toggle-mention-picker" aria-label="Résztvevő megjelölése" aria-expanded="false">@</button><label class="sr-only" for="party-chat-input">Üzenet</label><textarea id="party-chat-input" name="text" rows="2" maxlength="1000" placeholder="Írj üzenetet…" required></textarea><div id="chat-mention-picker" class="chat-mention-picker hidden" role="group" aria-label="Megjelölhető résztvevők">${chatMentionOptions}</div></div><button class="button button-dark" type="submit">Küldés <span aria-hidden="true">→</span></button></form></section>` : ''}`;
@@ -1488,6 +1580,22 @@ async function render() {
       } catch (_error) {
         party.musicPlaylist = null;
       }
+    }
+  }
+  if (
+    allapot.view === 'party-detail' &&
+    allapot.activeParty?.visibility !== 'public' &&
+    (allapot.activeParty?.host?._id === allapot.user.id || statusOf(allapot.activeParty) === 'going')
+  ) {
+    try {
+      const partyId = encodeURIComponent(allapot.activeParty._id);
+      const [status, watchList] = await Promise.all([api('/prices/status'), api(`/prices/watches?partyId=${partyId}`)]);
+      allapot.productStatus = status;
+      allapot.productWatches = watchList.watches || [];
+    } catch (error) {
+      allapot.productStatus = allapot.productStatus || { sourceConfigured: false, stores: [] };
+      allapot.productWatches = [];
+      toast(error.message, true);
     }
   }
 
@@ -1940,6 +2048,11 @@ document.addEventListener('click', async (event) => {
       return;
     }
     if (action === 'open-notification') {
+      if (button.dataset.notificationType === 'price-watch') {
+        if (button.dataset.party) await openParty(button.dataset.party);
+        else await navigateView('parties');
+        return;
+      }
       if (button.dataset.notificationType === 'friend-request') {
         await navigateView('friends');
         return;
@@ -2071,10 +2184,38 @@ document.addEventListener('click', async (event) => {
       await navigator.clipboard.writeText(button.dataset.code);
       toast('Kód másolva.');
     }
+    if (action === 'open-price-watch') {
+      const currentPrice = Number(button.dataset.price);
+      openModal(
+        'Árfigyelő beállítása',
+        `<form id="price-watch-form" data-product-id="${esc(button.dataset.product)}" data-party-id="${esc(button.dataset.party)}"><p class="muted">${esc(button.dataset.name)} · jelenlegi ár: ${new Intl.NumberFormat(localeOf()).format(currentPrice)} Ft</p><label class="field">Értesíts, ha az ár legfeljebb<input name="targetPrice" type="number" min="1" max="100000000" step="1" value="${Math.max(1, currentPrice - 100)}" required></label><div class="modal-actions"><button class="button button-outline" type="button" data-action="close-modal">Mégse</button><button class="button button-dark" type="submit">Árfigyelő mentése</button></div></form>`
+      );
+    }
+    if (action === 'add-product-to-list') {
+      await api(`/parties/${encodeURIComponent(button.dataset.party)}/items`, {
+        method: 'POST',
+        body: JSON.stringify({ name: button.dataset.name, quantity: 1, category: 'egyéb', price: 0, icon: '🛒' }),
+      });
+      await openParty(button.dataset.party);
+      toast('A termék bekerült a Ki mit hoz? listába.');
+    }
+    if (action === 'remove-price-watch') {
+      await api(`/prices/watches/${encodeURIComponent(button.dataset.watch)}`, { method: 'DELETE' });
+      await render();
+      toast('Az árfigyelő törölve.');
+    }
     if (action === 'join-public') {
       const { party } = await api(`/parties/${button.dataset.party}/join`, { method: 'POST' });
       await refreshData();
       await openParty(party._id);
+    }
+    if (action === 'buy-ticket') {
+      button.disabled = true;
+      button.textContent = 'Biztonságos fizetési oldal megnyitása…';
+      const { checkoutUrl } = await api(`/payments/parties/${encodeURIComponent(button.dataset.party)}/checkout`, {
+        method: 'POST',
+      });
+      location.assign(checkoutUrl);
     }
     if (action === 'leave-party' && window.confirm('Biztosan kilépsz ebből a buliból?')) {
       const partyId = button.dataset.party;
@@ -2185,6 +2326,23 @@ window.addEventListener('popstate', (event) => {
 document.addEventListener('submit', async (event) => {
   const form = event.target;
   try {
+    if (form.id === 'product-search-form') {
+      event.preventDefault();
+      await searchProducts(new FormData(form).get('q'), form.dataset.partyId);
+      return;
+    }
+    if (form.id === 'price-watch-form') {
+      event.preventDefault();
+      const targetPrice = Number(new FormData(form).get('targetPrice'));
+      await api('/prices/watches', {
+        method: 'POST',
+        body: JSON.stringify({ productId: form.dataset.productId, partyId: form.dataset.partyId, targetPrice }),
+      });
+      $('#modal-root').innerHTML = '';
+      await render();
+      toast('Az árfigyelő elmentve.');
+      return;
+    }
     if (form.id === 'playlist-invite-form') {
       event.preventDefault();
       const userId = new FormData(form).get('userId');
@@ -2706,6 +2864,38 @@ $('#invite-top').addEventListener('click', async () => {
 $('#sidebar-profile').addEventListener('click', async () => navigateView('profile'));
 $('#mobile-menu').addEventListener('click', () => $('.sidebar').classList.toggle('open'));
 // Induláskor ellenőrzi a mentett munkamenetet, majd betölti az első nézetet.
+async function handleTicketRedirect() {
+  const params = new URLSearchParams(location.search);
+  const result = params.get('ticket_payment');
+  if (!result) return;
+  const orderId = params.get('order_id');
+  const partyId = params.get('party_id');
+  history.replaceState(history.state, '', `${location.pathname}${location.hash}`);
+  if (result === 'cancel') {
+    if (partyId) await openParty(partyId);
+    toast('A jegyvásárlást megszakítottad.');
+    return;
+  }
+  if (result !== 'success' || !orderId) return;
+  try {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const { order } = await api(`/payments/orders/${encodeURIComponent(orderId)}`);
+      if (order.status === 'paid') {
+        await openParty(order.party);
+        toast('Sikeres fizetés — a jegyed megvásárolva, a helyed biztosítva.');
+        return;
+      }
+      if (['failed', 'expired', 'refunded'].includes(order.status)) {
+        toast('A fizetés nem fejeződött be. Próbáld meg újra a jegyvásárlást.', true);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    toast('A fizetés visszaigazolása folyamatban van. Hamarosan frissítsd a buli oldalát.');
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
 async function boot() {
   if (new URLSearchParams(location.search).get('register') === '1') {
     setAuthMode('register');
@@ -2724,6 +2914,7 @@ async function boot() {
       saveRoute('replace');
       await render();
     }
+    await handleTicketRedirect();
     const spotifyStatus = new URLSearchParams(location.search).get('spotify');
     if (spotifyStatus) {
       history.replaceState(history.state, '', `${location.pathname}${location.hash}`);

@@ -110,6 +110,8 @@ const esemenyAdatSchema = new mongoose.Schema(
     ticketPrice: { type: Number, default: 0, min: 0 },
     minAge: { type: Number, default: 16, min: 16, max: 120 },
     maxGuests: { type: Number, default: 30, min: 2, max: 1000 },
+    reservedTickets: { type: Number, default: 0, min: 0 },
+    ticketReservations: { type: [{ type: mongoose.Schema.Types.ObjectId }], default: [], select: false },
     members: [
       {
         user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
@@ -184,7 +186,14 @@ const ertesitesAdatSchema = new mongoose.Schema(
     targetUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     type: {
       type: String,
-      enum: ['party-invite', 'party-invite-request', 'friend-request', 'party-mention', 'system'],
+      enum: [
+        'party-invite',
+        'party-invite-request',
+        'friend-request',
+        'party-mention',
+        'price-watch',
+        'system',
+      ],
       default: 'system',
     },
     inviteRequestStatus: { type: String, enum: ['pending', 'accepted', 'declined'] },
@@ -239,6 +248,102 @@ const adminNaploAdatSchema = new mongoose.Schema(
 adminNaploAdatSchema.index({ createdAt: -1 });
 // Csak a művelet követéséhez szükséges leíró adatokat tároljuk.
 
+const jegyRendelesAdatSchema = new mongoose.Schema(
+  {
+    party: { type: mongoose.Schema.Types.ObjectId, ref: 'Party', required: true },
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    stripeSessionId: { type: String, unique: true, sparse: true },
+    amountHuf: { type: Number, required: true, min: 1 },
+    status: {
+      type: String,
+      enum: ['pending', 'paid', 'expired', 'failed', 'refunded'],
+      default: 'pending',
+      index: true,
+    },
+    paidAt: { type: Date },
+  },
+  { timestamps: true }
+);
+jegyRendelesAdatSchema.index({ party: 1, user: 1 }, { unique: true });
+
+// Kereskedői termékajánlatok kizárólag ellenőrzött, jogszerű feedforrásból.
+const arfigyeloTermekSchema = new mongoose.Schema(
+  {
+    store: {
+      type: String,
+      enum: ['tesco', 'lidl', 'aldi', 'penny', 'spar', 'auchan'],
+      required: true,
+    },
+    source: { type: String, enum: ['gvh', 'retailer-feed', 'manual', 'legacy'], default: 'legacy', index: true },
+    sourceUrl: { type: String, default: '', maxlength: 2048 },
+    externalId: { type: String, required: true, trim: true, maxlength: 120 },
+    name: { type: String, required: true, trim: true, maxlength: 180 },
+    normalizedName: { type: String, required: true, index: true },
+    barcode: { type: String, default: '', trim: true, maxlength: 32, index: true },
+    brand: { type: String, default: '', trim: true, maxlength: 80 },
+    packageSize: { type: String, default: '', trim: true, maxlength: 50 },
+    imageUrl: { type: String, default: '', maxlength: 2048 },
+    regularPrice: { type: Number, required: true, min: 0 },
+    promoPrice: { type: Number, default: null, min: 0 },
+    promoEndsAt: { type: Date, default: null },
+    promoExpiredNotifiedAt: { type: Date, default: null },
+    currency: { type: String, default: 'HUF', enum: ['HUF'] },
+    lastUpdatedAt: { type: Date, required: true, default: Date.now },
+    active: { type: Boolean, default: true },
+  },
+  { timestamps: true }
+);
+arfigyeloTermekSchema.index({ store: 1, externalId: 1 }, { unique: true });
+arfigyeloTermekSchema.index({ barcode: 1, active: 1 });
+arfigyeloTermekSchema.index({ store: 1, normalizedName: 1, active: 1 });
+
+const arfigyeloForrasSchema = new mongoose.Schema(
+  {
+    store: {
+      type: String,
+      enum: ['tesco', 'lidl', 'aldi', 'penny', 'spar', 'auchan', 'daily-job'],
+      required: true,
+      unique: true,
+    },
+    status: { type: String, enum: ['disabled', 'running', 'ok', 'error'], default: 'disabled' },
+    enabled: { type: Boolean, default: true },
+    lastAttemptAt: { type: Date, default: null },
+    lastSuccessAt: { type: Date, default: null },
+    productCount: { type: Number, default: 0, min: 0 },
+    error: { type: String, default: '', maxlength: 240 },
+    scheduledDate: { type: String, default: '' },
+    lastStartedAt: { type: Date, default: null },
+  },
+  { timestamps: true }
+);
+
+const arhistorikusAdatSchema = new mongoose.Schema(
+  {
+    product: { type: mongoose.Schema.Types.ObjectId, ref: 'RetailProduct', required: true, index: true },
+    store: { type: String, enum: ['tesco', 'lidl', 'aldi', 'penny', 'spar', 'auchan'], required: true },
+    regularPrice: { type: Number, required: true, min: 0 },
+    promoPrice: { type: Number, default: null, min: 0 },
+    promoEndsAt: { type: Date, default: null },
+    observedAt: { type: Date, required: true, default: Date.now, index: true },
+  },
+  { timestamps: false }
+);
+arhistorikusAdatSchema.index({ product: 1, observedAt: -1 });
+
+const arfigyeloKovetesSchema = new mongoose.Schema(
+  {
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    party: { type: mongoose.Schema.Types.ObjectId, ref: 'Party', required: true },
+    product: { type: mongoose.Schema.Types.ObjectId, ref: 'RetailProduct', required: true },
+    targetPrice: { type: Number, required: true, min: 1 },
+    lastPrice: { type: Number, required: true, min: 0 },
+    targetReachedAt: { type: Date, default: null },
+    active: { type: Boolean, default: true },
+  },
+  { timestamps: true }
+);
+arfigyeloKovetesSchema.index({ user: 1, party: 1, product: 1 }, { unique: true });
+
 module.exports = {
   User: mongoose.model('User', felhasznaloAdatSchema),
   Party: mongoose.model('Party', esemenyAdatSchema),
@@ -246,4 +351,9 @@ module.exports = {
   Notification: mongoose.model('Notification', ertesitesAdatSchema),
   PartyMessage: mongoose.model('PartyMessage', chatUzenetAdatSchema),
   AdminAuditLog: mongoose.model('AdminAuditLog', adminNaploAdatSchema),
+  TicketOrder: mongoose.model('TicketOrder', jegyRendelesAdatSchema),
+  RetailProduct: mongoose.model('RetailProduct', arfigyeloTermekSchema),
+  StoreSyncState: mongoose.model('StoreSyncState', arfigyeloForrasSchema),
+  RetailPriceHistory: mongoose.model('RetailPriceHistory', arhistorikusAdatSchema),
+  PriceWatch: mongoose.model('PriceWatch', arfigyeloKovetesSchema),
 };

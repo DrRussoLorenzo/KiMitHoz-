@@ -1,0 +1,32 @@
+name: Daily product price refresh
+
+on:
+  # Hungary switches between CET and CEST; run at both neighboring UTC hours.
+  # The server accepts only the invocation that is 05:00 in Europe/Budapest.
+  schedule:
+    - cron: '0 3,4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger the authenticated daily catalog refresh
+        env:
+          APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+          PRICE_REFRESH_SECRET: ${{ secrets.PRICE_REFRESH_SECRET }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APP_BASE_URL" || -z "$PRICE_REFRESH_SECRET" ]]; then
+            echo "Set repository variable APP_BASE_URL and secret PRICE_REFRESH_SECRET."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error \
+            --retry 2 --retry-delay 5 --connect-timeout 15 --max-time 540 \
+            -X POST "$APP_BASE_URL/api/prices/daily-refresh" \
+            -H "Authorization: Bearer $PRICE_REFRESH_SECRET" \
+            -H "Accept: application/json"

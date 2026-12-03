@@ -29,12 +29,23 @@ const {
   connectTestDatabase,
   disconnectTestDatabase,
 } = require('./helpers/database');
-const { AdminAuditLog, Notification, Party, PartyMessage, MusicPlaylist, User } = require('../src/models');
+const {
+  AdminAuditLog,
+  Notification,
+  Party,
+  PartyMessage,
+  MusicPlaylist,
+  RetailProduct,
+  RetailPriceHistory,
+  PriceWatch,
+  User,
+} = require('../src/models');
 const request = require('supertest');
 const { app } = require('../server');
 const { uploadImage, sendAuthenticatedImage } = require('../src/services/cloudinary');
 const { searchMusic } = require('../src/services/youtube');
 const { importPlaylist, parsePlaylistUrl } = require('../src/services/musicImport');
+const { allowedFeedUrl, compareSecret, localBudapestTime, saveStoreProducts } = require('../src/services/priceCatalog');
 
 describe('Szerver és adatbázis', () => {
   beforeAll(async () => {
@@ -64,6 +75,214 @@ describe('Szerver és adatbázis', () => {
     const response = await getRequest('/api/health');
 
     expect(response.body).toEqual({ ok: true, database: 'connected' });
+  });
+
+  it('a termékkeresés az ellenőrzött MongoDB-katalógust használja, és az örökölt árakat kizárja', async () => {
+    const user = await User.create({
+      email: 'price-watch@example.com',
+      username: 'price_watch_user',
+      nickname: 'Árfigyelő',
+      age: 25,
+      passwordHash: 'test-password-hash',
+    });
+    const party = await Party.create({
+      title: 'Árfigyelős buli',
+      host: user._id,
+      date: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      location: 'Budapest',
+      members: [{ user: user._id, status: 'going' }],
+    });
+    await RetailProduct.create([
+      {
+        store: 'aldi',
+        externalId: 'aldi-1',
+        name: 'Teszt termék',
+        normalizedName: 'teszt termek',
+        source: 'manual',
+        regularPrice: 1200,
+        promoPrice: 900,
+        lastUpdatedAt: new Date(),
+      },
+      {
+        store: 'tesco',
+        externalId: 'tesco-1',
+        name: 'Teszt termék',
+        normalizedName: 'teszt termek',
+        source: 'manual',
+        regularPrice: 1000,
+        lastUpdatedAt: new Date(),
+      },
+      {
+        store: 'spar',
+        externalId: 'legacy-feed-1',
+        name: 'Teszt termék',
+        normalizedName: 'teszt termek',
+        source: 'legacy',
+        regularPrice: 1,
+        lastUpdatedAt: new Date(),
+      },
+    ]);
+    const token = jwt.sign({ sub: user._id.toString() }, process.env.JWT_SECRET);
+
+    await request(app).get('/api/prices/search?q=Teszt%20term%C3%A9k').expect(401);
+    const response = await request(app)
+      .get('/api/prices/search?q=Teszt%20term%C3%A9k')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    expect(response.body.products).toHaveLength(1);
+    expect(response.body.products[0].offers).toHaveLength(2);
+    expect(response.body.products[0].offers[0]).toMatchObject({
+      store: 'aldi',
+      price: 900,
+      promoPrice: 900,
+      isCheapest: true,
+    });
+    expect(response.body.products[0].offers.map((offer) => offer.store)).not.toContain('spar');
+
+    const watch = await request(app)
+      .post('/api/prices/watches')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productId: response.body.products[0].offers[0].id, partyId: party._id, targetPrice: 800 })
+      .expect(201);
+    expect(watch.body.watch.targetPrice).toBe(800);
+    await saveStoreProducts('aldi', [{
+      externalId: 'aldi-1',
+      name: 'Teszt termék',
+      regularPrice: 1200,
+      promoPrice: 700,
+    }], { source: 'manual', observedAt: new Date() });
+    const watches = await request(app)
+      .get(`/api/prices/watches?partyId=${party._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(watches.body.watches).toHaveLength(1);
+    expect(watches.body.watches[0]).toMatchObject({ targetPrice: 800, currentPrice: 700, targetReached: true });
+    expect(await PriceWatch.countDocuments({ user: user._id })).toBe(1);
+    expect(await Notification.countDocuments({ recipient: user._id, type: 'price-watch' })).toBe(1);
+
+    const status = await request(app)
+      .get('/api/prices/status')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(status.body.stores).toHaveLength(6);
+  });
+
+  it('az adatfeed kizárólag engedélyezett hivatalos HTTPS-hostról fogadható el', () => {
+    expect(allowedFeedUrl('https://arfigyelo.gvh.hu/export.json').hostname).toBe('arfigyelo.gvh.hu');
+    expect(allowedFeedUrl('https://www.tesco.hu/data.json', 'tesco').hostname).toBe('www.tesco.hu');
+    expect(() => allowedFeedUrl('http://arfigyelo.gvh.hu/export.json')).toThrow(/HTTPS/);
+    expect(() => allowedFeedUrl('https://example.com/data.json', 'tesco')).toThrow(/hivatalos/);
+    expect(() => allowedFeedUrl('https://tesco.hu@evil.example/data.json', 'tesco')).toThrow();
+  });
+
+  it('a napi ütemezés a nyári és téli időszámítás mellett is magyar 05:00 órára esik', () => {
+    expect(localBudapestTime(new Date('2026-01-15T04:00:00.000Z'))).toMatchObject({ hour: 5 });
+    expect(localBudapestTime(new Date('2026-07-15T03:00:00.000Z'))).toMatchObject({ hour: 5 });
+    expect(compareSecret('secret-value', 'secret-value')).toBe(true);
+    expect(compareSecret('different', 'secret-value')).toBe(false);
+  });
+
+  it('a fizetős nyilvános buliba nem lehet jegyvásárlás nélkül csatlakozni', async () => {
+    const user = await User.create({
+      email: 'ticket-join@example.com',
+      username: 'ticket_join_user',
+      nickname: 'Jegyvásárló',
+      age: 25,
+      passwordHash: 'test-password-hash',
+    });
+    const host = await User.create({
+      email: 'ticket-host@example.com',
+      username: 'ticket_host_user',
+      nickname: 'Szervező',
+      age: 30,
+      passwordHash: 'test-password-hash',
+    });
+    const party = await Party.create({
+      title: 'Fizetős buli',
+      host: host._id,
+      visibility: 'public',
+      date: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      location: 'Budapest',
+      ticketPrice: 2500,
+      members: [
+        { user: host._id, status: 'going' },
+        { user: user._id, status: 'invited' },
+      ],
+    });
+    const token = jwt.sign({ sub: user._id.toString() }, process.env.JWT_SECRET);
+
+    await request(app)
+      .post(`/api/parties/${party._id}/join`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(402);
+    await request(app)
+      .post(`/api/parties/${party._id}/respond`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'going' })
+      .expect(402);
+    const unchangedParty = await Party.findById(party._id);
+    expect(unchangedParty.members).toHaveLength(2);
+    expect(unchangedParty.members.find((member) => member.user.equals(user._id)).status).toBe(
+      'invited'
+    );
+  });
+
+  it('a jegyvásárlási végpont jelzi, ha a Stripe nincs konfigurálva', async () => {
+    const previousSecret = process.env.STRIPE_SECRET_KEY;
+    delete process.env.STRIPE_SECRET_KEY;
+    const user = await User.create({
+      email: 'ticket-checkout@example.com',
+      username: 'ticket_checkout_user',
+      nickname: 'Jegyvásárló',
+      age: 25,
+      passwordHash: 'test-password-hash',
+    });
+    const token = jwt.sign({ sub: user._id.toString() }, process.env.JWT_SECRET);
+
+    try {
+      await request(app)
+        .post('/api/payments/parties/507f1f77bcf86cd799439011/checkout')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(503);
+    } finally {
+      if (previousSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
+      else process.env.STRIPE_SECRET_KEY = previousSecret;
+    }
+  });
+
+  it('a folyamatban lévő jegyfoglalás helyét ingyenes csatlakozás sem veheti el', async () => {
+    const user = await User.create({
+      email: 'reserved-seat@example.com',
+      username: 'reserved_seat_user',
+      nickname: 'Szabad helyet keres',
+      age: 25,
+      passwordHash: 'test-password-hash',
+    });
+    const host = await User.create({
+      email: 'reserved-seat-host@example.com',
+      username: 'reserved_seat_host',
+      nickname: 'Szervező',
+      age: 30,
+      passwordHash: 'test-password-hash',
+    });
+    const party = await Party.create({
+      title: 'Foglalt jegy melletti ingyenes buli',
+      host: host._id,
+      visibility: 'public',
+      date: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      location: 'Budapest',
+      maxGuests: 2,
+      reservedTickets: 1,
+      members: [{ user: host._id, status: 'going' }],
+    });
+    const token = jwt.sign({ sub: user._id.toString() }, process.env.JWT_SECRET);
+
+    await request(app)
+      .post(`/api/parties/${party._id}/join`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(409);
+    expect((await Party.findById(party._id)).members).toHaveLength(1);
   });
 
   it('elmenti és visszaolvassa a felhasználót a tesztadatbázisból', async () => {

@@ -15,8 +15,10 @@ const musicRoutes = require('./src/routes/music');
 const notificationRoutes = require('./src/routes/notifications');
 const adminRoutes = require('./src/routes/admin');
 const translateRoutes = require('./src/routes/translate');
+const paymentRoutes = require('./src/routes/payments');
+const priceRoutes = require('./src/routes/prices');
 const bcrypt = require('bcryptjs');
-const { User } = require('./src/models');
+const { User, TicketOrder, RetailProduct, StoreSyncState, RetailPriceHistory, PriceWatch, Notification } = require('./src/models');
 const { archiveExpiredParties } = require('./src/services/partyArchive');
 
 const app = express();
@@ -25,6 +27,7 @@ const kiszolgaloPort = process.env.PORT || 3000;
 // Biztonsági fejlécek, engedélyezett kliens és a JSON/űrlap kérések feldolgozása.
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || true }));
+app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), paymentRoutes.handleWebhook);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(
@@ -48,6 +51,8 @@ app.get('/api/health', (_keres, valasz) =>
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/parties', partyRoutes);
+app.use('/api/payments', paymentRoutes.router);
+app.use('/api/prices', priceRoutes);
 app.use('/api/music', musicRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
@@ -88,6 +93,16 @@ async function start() {
   if (!process.env.JWT_SECRET) throw new Error('Hiányzik a JWT_SECRET környezeti változó.');
   await mongoose.connect(process.env.MONGODB_URI);
   await User.init();
+  await TicketOrder.init();
+  await RetailProduct.init();
+  await StoreSyncState.init();
+  await RetailPriceHistory.init();
+  await PriceWatch.init();
+  await RetailProduct.updateMany(
+    { $or: [{ source: { $exists: false } }, { source: 'legacy' }] },
+    { $set: { active: false } }
+  );
+  await Notification.deleteMany({ type: 'price-alert' });
   // Eltávolítja a korábbi, egyetlen adminfiókot engedő indexet meglévő adatbázisokból is.
   const userIndexes = await User.collection.indexes();
   const singleAdminIndex = userIndexes.find(
